@@ -38,7 +38,7 @@ def check_members(archive):
         require(member.isfile() or member.isdir(), f"Unexpected member type at {member.name}")
 
 
-def verify(package, source_manifest):
+def verify(package, source_manifest, expected_revision=None):
     data = package.read_bytes()
     sidecar = package.with_suffix(".fpk.sha256").read_text(encoding="ascii").split()
     require(sidecar == [hashlib.sha256(data).hexdigest(), package.name], "FPK SHA-256 mismatch")
@@ -74,6 +74,11 @@ def verify(package, source_manifest):
                          "public/game-locks.js", "public/locale.js", "public/ui-language.js",
                          "translation-file.js", "native-saves.js", "mtool-saves.js"]:
                 require(inner.getmember(name).isfile(), f"Missing application component {name}")
+            html = file_bytes(inner, "public/index.html").decode("utf-8")
+            require("<!-- build revision -->" not in html, "Unprocessed build revision marker")
+            if expected_revision is not None:
+                badges = re.findall(r'<code class="build-revision">([^<]*)</code>', html)
+                require(badges == ([expected_revision] if expected_revision else []), "Unexpected build revision badge")
             retired = {"mtool-library.js", "mtool-lock-archive.js", "mtool-locks.js", "mtool-preferences.js"}
             for name in inner.getnames():
                 leaf = PurePosixPath(name).name
@@ -99,8 +104,9 @@ def main():
     default = ROOT / "dist" / f'{manifest["appname"]}.{manifest["version"]}.all.fpk'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("package", nargs="?", type=Path, default=default)
+    parser.add_argument("--revision", help="expected build revision badge (empty string for no badge)")
     args = parser.parse_args()
-    verify(args.package, manifest)
+    verify(args.package, manifest, args.revision)
     print(f"FPK smoke passed for {args.package.name}")
 
 

@@ -1,5 +1,5 @@
 appname=appstore.rpgmaker.player
-version=0.1.228
+version=0.1.229
 display_name=${common.displayName}
 desc=${manifest.desc}
 platform=all

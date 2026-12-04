@@ -37,6 +37,16 @@ main { padding: 20px var(--gutter); }
   gap: 8px;
 }
 #library-actions { flex-wrap: wrap; justify-content: space-between; gap: 10px 16px; }
+.library-heading { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.build-revision {
+  padding: 2px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--muted);
+  font: 500 11px/1.25 ui-monospace, Consolas, monospace;
+  white-space: nowrap;
+}
 .toolbar-buttons { flex-wrap: wrap; }
 .button-icon { font-size: 17px; font-weight: 400; line-height: 1; }
 

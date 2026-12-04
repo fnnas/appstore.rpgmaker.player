@@ -4,6 +4,7 @@ import gzip
 import hashlib
 import io
 import re
+import subprocess
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -75,8 +76,30 @@ def sources(directory):
     }
 
 
+def build_revision():
+    commands = (
+        ("rev-parse", "--show-prefix", "--short=7", "HEAD"),
+        ("status", "--porcelain=v1", "--untracked-files=normal"),
+    )
+    try:
+        head, status = (
+            subprocess.run(("git", *args), cwd=ROOT, check=True, capture_output=True).stdout
+            for args in commands
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return b""
+    match = re.fullmatch(rb"\r?\n([0-9a-f]{7,64})\r?\n?", head)
+    if not match:
+        return b""
+    return match[1] + (b"+" if status else b"")
+
+
 def build(output, local_sdk, local_regex=None, local_lz_string=None):
     runtime = sources(ROOT / "app")
+    revision = build_revision()
+    marker = b"<!-- build revision -->"
+    badge = b'<code class="build-revision">' + revision + b"</code>" if revision else b""
+    runtime["public/index.html"] = runtime["public/index.html"].replace(marker, badge, 1)
     runtime.update(bundled_dependency("re2js", RE2_URL, RE2_HASH, ("build/index.js", "build/index.umd.js"), local_regex))
     runtime.update(bundled_dependency("lz-string", LZ_STRING_URL, LZ_STRING_HASH, ("libs/lz-string.js",), local_lz_string))
     runtime["public/trim-web-app.js"] = sdk(local_sdk)
