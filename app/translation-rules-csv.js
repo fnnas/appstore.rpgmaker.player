@@ -44,7 +44,7 @@ function parsePattern(text, key) {
   return { [key]: pattern, [`${key}Regex`]: true, [`${key}Flags`]: flags || "gi" };
 }
 
-export function ruleFromMToolRow(row) {
+function ruleFromCsvRow(row) {
   if (!Array.isArray(row) || row.length !== 3 || !row.every(value => typeof value === "string")) return null;
   const [original, find, replacement] = row;
   return { ...parsePattern(original, "original"), ...parsePattern(find, "find"), replacement };
@@ -54,7 +54,7 @@ export function importRulesCsv(text, validate) {
   const rows = parseRows(text);
   if (rows[0]?.map(field => field.trim().toUpperCase()).join(",") === "A,B,C") rows.shift();
   if (rows.some(row => row.length !== 3)) throw new AppError("translation-rules");
-  const rules = validate(rows.map(ruleFromMToolRow));
+  const rules = validate(rows.map(ruleFromCsvRow));
   if (!rules) throw new AppError("translation-rules");
   return rules;
 }

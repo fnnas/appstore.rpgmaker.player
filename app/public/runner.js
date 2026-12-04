@@ -17,7 +17,6 @@
     document.documentElement.lang = config.locale || "zh-CN";
     let number = 0;
     const pending = new Map();
-    const textFilters = createMCenterTextFilters();
     const pluginDialogue = createPluginDialogueTools();
     const talkDecoder = new TextDecoder();
     let externMessage;
@@ -79,15 +78,9 @@
       if (data?.type === "tools-request") {
         const task = Promise.resolve().then(() => {
           switch (data.request?.action) {
-            case "mcenter-script": return runMCenterScript(data.request.script);
             case "game-console-log": return { rows: consoleHistory.slice() };
             case "game-console-clear": consoleHistory.length = 0; return { rows: [] };
             case "game-console-run": return runGameConsole(data.request.source);
-            case "mcenter-text-status": return { filters: textFilters.size };
-            case "mcenter-text-filter": return textFilters.apply(data.request.texts);
-            case "translation-reload":
-              textFilters.retain(data.request.settings?.mcenterFilterIds || []);
-              return tools.run(data.request);
             case "map-cache-status": return mapCache.status();
             case "map-cache-start": return mapCache.start([...new Set((window.$dataMapInfos || []).flatMap(map =>
               Number.isSafeInteger(map?.id) && map.id > 0 && map.id <= 999999 ? [mapFile(map.id)] : []))]);
@@ -139,205 +132,6 @@
         clearTimeout(timer);
       }
       return { rows: consoleHistory.slice() };
-    }
-
-    const installedMCenterPlugins = new Set();
-    let mcenterKeymapper;
-    let mcenterQuickSave;
-
-    async function installMCenterQuickSave(script, sourceName) {
-      const keys = new Set(["QuickSaveSystem_slot", "QuickSave_Tags", "STWS"]);
-      const { data } = await rpc("mcenter-quick-save", {});
-      const stored = new Map(Object.entries(data || {}).filter(([key, value]) => keys.has(key) && typeof value === "string"));
-      let writes = Promise.resolve();
-      const local = Object.freeze({
-        getItem(key) { return stored.get(key) ?? null; },
-        setItem(key, value) {
-          if (!keys.has(key) || typeof value !== "string" || value.length > 256 * 1024) return;
-          stored.set(key, value);
-          writes = writes.catch(() => {}).then(() => rpc("mcenter-quick-save", { key, value }));
-          void writes.catch(error => report(t("快速存读档设置保存失败 · {arg1}", { arg1: error.message })));
-        }
-      });
-      let activeDialog;
-      function ask(message, defaultValue) {
-        if (activeDialog) return Promise.resolve(null);
-        const dialog = document.createElement("dialog");
-        dialog.style.cssText = "max-inline-size:min(28rem,85vw);box-sizing:border-box;border:1px solid #64748b;border-radius:.5rem;padding:1rem;background:#fff;color:#17212f;font:1rem system-ui";
-        const title = document.createElement("p");
-        title.id = "mcenter-quick-save-question";
-        title.textContent = message;
-        dialog.setAttribute("aria-labelledby", title.id);
-        dialog.append(title);
-        let field;
-        if (defaultValue !== undefined) {
-          field = document.createElement("input");
-          field.maxLength = 160;
-          field.value = defaultValue;
-          field.setAttribute("aria-labelledby", title.id);
-          dialog.append(field);
-        }
-        const actions = document.createElement("div");
-        actions.style.cssText = "display:flex;justify-content:flex-end;gap:.5rem;margin-block-start:1rem";
-        for (const [label, result] of [["取消", "cancel"], ["确定", "accept"]]) {
-          const button = document.createElement("button");
-          button.textContent = label;
-          button.type = "button";
-          button.addEventListener("click", () => dialog.close(result));
-          actions.append(button);
-        }
-        dialog.append(actions);
-        dialog.addEventListener("keydown", event => {
-          event.stopPropagation();
-          if (event.key === "Enter" && event.target === field) {
-            event.preventDefault();
-            dialog.close("accept");
-          }
-        });
-        activeDialog = dialog;
-        document.body.append(dialog);
-        dialog.showModal();
-        field?.select();
-        return new Promise(resolve => dialog.addEventListener("close", () => {
-          const value = dialog.returnValue === "accept" ? field ? field.value : true : null;
-          activeDialog = undefined;
-          dialog.remove();
-          resolve(value);
-        }, { once: true }));
-      }
-      // This mode is selected only for the supported fingerprint. Keep its key bindings and UI.
-      const code = script.code.replace(/function (loadTagSlot|hsmk|htk)\(/g, "async function $1(")
-        .replace(/\b(prompt|confirm)\(/g, "await $1(")
-        .replace("function okd(e) {", "function okd(e) { if (isDialogOpen()) return;")
-        .replace("var nn = await prompt(", "clearTimeout(pt); var nn = await prompt(");
-      new Function("localStorage", "prompt", "confirm", "isDialogOpen", "require", `${code}${sourceName}`)(
-        local, ask, ask, () => Boolean(activeDialog), undefined
-      );
-    }
-
-    async function runMCenterScript(script) {
-      if (typeof script?.id !== "string" || !/^[1-9]\d{0,15}$/.test(script.id) ||
-          typeof script.code !== "string" || !script.code.length || script.code.length > 96 * 1024) {
-        throw new Error(t("MCenter 脚本无效"));
-      }
-      const sourceName = `\n//# sourceURL=MCenter-${script.id}.js`;
-      const messages = [];
-      if (script.mode === "quick-save") {
-        mcenterQuickSave ??= installMCenterQuickSave(script, sourceName);
-        try { await mcenterQuickSave; }
-        catch (error) { mcenterQuickSave = undefined; throw error; }
-        return { messages };
-      }
-      if (script.mode === "keymapper") {
-        mcenterKeymapper ??= (async () => {
-          const key = "KeyBind_keybinds_game.json";
-          const { data } = await rpc("mcenter-keymapper", {});
-          let stored = data === null ? null : JSON.stringify(data);
-          let writes = Promise.resolve();
-          const local = Object.freeze({
-            getItem(name) { return name === key ? stored : null; },
-            setItem(name, value) {
-              if (name !== key || typeof value !== "string" || new TextEncoder().encode(value).length > 64 * 1024) return;
-              stored = value;
-              writes = writes.catch(() => {}).then(() => rpc("mcenter-keymapper", { data: value }));
-              void writes.catch(error => console.warn(t("MCenter 按键设置保存失败"), error.message));
-            }
-          });
-          new Function("localStorage", `${script.code}${sourceName}`)(local);
-        })();
-        try { await mcenterKeymapper; }
-        catch (error) { mcenterKeymapper = undefined; throw error; }
-        return { messages };
-      }
-      if (script.mode === "plugin") {
-        const name = script.plugin;
-        const manager = window.PluginManager;
-        if (!/^[A-Za-z0-9_-]{1,100}$/.test(name) || !manager?.parameters || !manager?.setParameters) {
-          throw new Error(t("当前游戏无法载入插件。"));
-        }
-        const key = name.toLowerCase();
-        if (installedMCenterPlugins.has(key) || manager._scripts?.some(item => item.toLowerCase() === key)) {
-          return { messages: [t("已载入 {arg1}", { arg1: name })] };
-        }
-        const defaults = pluginDefaults(script.code);
-        const existing = manager.parameters(name);
-        manager.setParameters(name, { ...defaults, ...existing });
-        try {
-          await execute({ code: script.code, virtualPath: `js/plugins/${name}.js` });
-        } catch (error) {
-          manager.setParameters(name, existing);
-          throw error;
-        }
-        installedMCenterPlugins.add(key);
-        return { messages };
-      }
-      if (script.mode === "dialogue") return { close: true, openDialogue: true, messages };
-      if (script.mode === "speed") {
-        await tools.run({ action: "option", section: "speed", value: 5 });
-        return { messages: [t("游戏速度已设为 5×")] };
-      }
-      if (script.mode === "command") {
-        if (!["save", "load"].includes(script.scene)) throw new Error(t("MCenter 命令无效"));
-        const result = await tools.run({ action: "scene", section: script.scene });
-        return { ...result, messages };
-      }
-      if (script.mode === "text") {
-        await textFilters.install(script.id, `${script.code}${sourceName}`);
-        return { messages };
-      }
-      if (script.mode === "bridge" || script.mode === "hybrid") {
-        async function v8Eval(source) {
-          if (typeof source !== "string" || source.length > 96 * 1024) throw new Error(t("MCenter 游戏脚本参数无效"));
-          const result = await (0, eval)(`${source}\n//# sourceURL=MCenter-${script.id}-game.js`);
-          return result === undefined ? undefined : JSON.parse(JSON.stringify(result));
-        }
-        const notify = value => {
-          const message = String(value ?? "").slice(0, 300);
-          if (message && messages.length < 4) messages.push(message);
-        };
-        const names = ["v8Eval", "alert", "showToast", "source"];
-        const args = [v8Eval, notify, notify, `${script.code}${sourceName}`];
-        if (script.mode === "hybrid") {
-          const unavailable = async () => { throw new Error(t("当前游戏没有 RGSS 环境。")); };
-          names.push("RGSSEval", "RGSS");
-          args.push(unavailable, unavailable);
-        }
-        const wrapper = new Function(...names, `return eval(source);`);
-        let timer;
-        try {
-          await Promise.race([
-            Promise.resolve(wrapper(...args)),
-            new Promise((_, reject) => {
-              timer = setTimeout(() => reject(new Error(t("MCenter 脚本运行超时"))), 3000);
-            })
-          ]);
-        } finally {
-          clearTimeout(timer);
-        }
-      } else {
-        (0, eval)(`${script.code}${sourceName}`);
-      }
-      return { messages };
-    }
-
-    function pluginDefaults(code) {
-      const params = Object.create(null);
-      const header = /\/\*:(?![a-zA-Z])([\s\S]*?)\*\//.exec(code)?.[1] || "";
-      let key, continuation;
-      for (const line of header.split(/\r?\n/)) {
-        const text = line.replace(/^\s*\*?\s?/, "").trimEnd();
-        const param = /^@param\s+(.+)$/.exec(text);
-        const fallback = /^@default(?:\s+(.*))?$/.exec(text);
-        if (param) key = param[1].trim();
-        if (text.startsWith("@") || !text) continuation = false;
-        if (fallback && key) {
-          params[key] = fallback[1] || "";
-          continuation = true;
-        } else if (continuation) {
-          params[key] += `\n${text}`;
-        }
-      }
-      return params;
     }
 
     const entryUrl = new URL(config.entry.split("/").map(encodeURIComponent).join("/"), "https://game.invalid/");
@@ -816,21 +610,6 @@
     document.addEventListener("load", event => {
       if (event.target instanceof HTMLScriptElement) configureEngine(event.target);
     }, true);
-    const mcenterErrors = [];
-    const mcenterNotices = [];
-    const bootScripts = (config.mcenterScripts || []).slice(0, 12);
-    async function runStartupScripts(preload) {
-      for (const script of bootScripts) {
-        if ((script.timing === "preload") !== preload) continue;
-        try {
-          const { messages } = await runMCenterScript(script);
-          for (const message of messages) if (mcenterNotices.length < 4) mcenterNotices.push({ name: script.name, message });
-        } catch (error) {
-          mcenterErrors.push({ name: script.name, message: String(error?.message || error).slice(0, 150) });
-        }
-      }
-    }
-    await runStartupScripts(true);
     for (const script of entryScripts) await execute(script);
     while (startup.size) await Promise.allSettled([...startup]);
     configureEngine();
@@ -844,11 +623,10 @@
       }
     }
     applyControls();
-    await runStartupScripts(false);
     booting = false;
     window.dispatchEvent(new Event("load"));
     applyControls();
-    port.postMessage({ type: "loaded", customFont, mcenterErrors, mcenterNotices, bundledTranslation,
+    port.postMessage({ type: "loaded", customFont, bundledTranslation,
       skippedTranslationPlugins: [...skippedTranslationPlugins].slice(0, 4) });
 
     async function execute(descriptor) {

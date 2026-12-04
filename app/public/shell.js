@@ -4,7 +4,6 @@ import { maxTouchControls, maxTouchProfiles, normalizeTouchLayout, positionTouch
 import { createDialogueTextTools } from "./dialogue-text.js";
 import { createGamepadMapping } from "./gamepad-mapping.js";
 import { matchingControlCodes, translateProtected } from "./translation-protection.js";
-import { mcenterLanguages, mcenterSourceLanguages, mcenterProviders } from "./mcenter-filters.js";
 import { translationLanguages } from "./translation-languages.js";
 
 const PREFIX = "/app/appstore-rpgmaker-player";
@@ -49,25 +48,11 @@ const errors = {
   "translation-format": "词表格式或文件大小不符合要求。",
   "mtool-source-missing": "游戏目录中没有可读取的 MTool 词表记录。",
   "mtool-source-unavailable": "无法找到记录中指向的游戏目录内词表。可以手动选择 JSON。",
-  "mtool-library-format": "无法读取 MTool 游戏库记录，请检查 .gljson 或游戏库 ZIP。",
-  "mtool-library-file": "找不到可读取的 MTool 记录或封面。",
-  "mtool-library-match": "目标游戏已发生变化，请重新匹配 NAS 游戏目录。",
   "autosave-policy": "请选择有效的自动存档间隔和槽位。",
   "translation-source-changed": "翻译文件已更换，请重新打开翻译设置。",
   "translation-content-changed": "词表内容已更新，请重新预览。",
   "translation-rules": "请填写有效的翻译修正规则。最多可以保存 48 条。",
-  "translation-rules-csv": "此规则无法用 MTool 的三个 CSV 字段无损表示。",
-  "mcenter-format": "该文件的 MCenter 合集格式不正确，或超过 1 MiB。",
-  "mcenter-file": "游戏目录中没有可读取的 CollData.json。",
-  "mcenter-selection": "所选合集条目无效，请重新检查。",
-  "mcenter-changed": "合集内容已更新，请重新打开面板后选择。",
-  "mcenter-catalog": "无法连接 MTool Center 公开目录，请稍后重试。",
-  "mcenter-catalog-file": "公开目录中找不到这项内容。",
-  "mcenter-catalog-size": "该合集的大小或引用数量超过支持范围。",
-  "mcenter-library-size": "已启用的合集、修正规则或脚本超过容量上限。",
-  "mcenter-export": "当前没有可导出的合集条目或本地修正规则。",
-  "mcenter-script": "请填写脚本名称和内容。脚本最大支持 96 KiB。",
-  "mcenter-collection": "请填写合集名称，并选中至少一份已安装合集或本地修正规则。",
+  "translation-rules-csv": "此规则无法用三个 CSV 字段无损表示。",
   "translation-busy": "翻译服务正忙，请稍后重试。",
   "translation-service": "翻译服务暂时不可用。",
   "translation-language": "所选服务不支持该翻译语言组合。",
@@ -101,8 +86,6 @@ const errors = {
   "touch-profiles-full": "每款游戏最多保存 8 套触屏布局。",
   "touch-profiles-conflict": "触屏布局已在其他窗口更新，请重新打开游戏设置。",
   "lock-preset": "锁定方案无效。变量、开关和其他项目各最多 256 项。",
-  "mtool-lock-format": "无法读取此类型的 MTool 锁定文件。",
-  "mtool-lock-file": "游戏目录中没有相应的 MTool 锁定文件。",
   "play-preset": "游玩方案无效。",
   "too-large": "游戏资源超过 128 MiB。",
   game: "该游戏不在当前账号的游戏库中。",
@@ -188,11 +171,6 @@ async function refreshLibrary() {
 }
 
 const formatPlayedAt = at => new Intl.DateTimeFormat(currentLocale(), { dateStyle: "medium", timeStyle: "short" }).format(at);
-const playHistoryFields = record => ({
-  ...(record.firstPlayedAt ? { firstPlayedAt: record.firstPlayedAt } : {}),
-  ...(record.lastPlayedAt ? { lastPlayedAt: record.lastPlayedAt } : {})
-});
-
 function renderLibrary(games = libraryGames) {
   libraryGames = games;
   libraries.dataset.view = libraryViewMode;
@@ -403,7 +381,7 @@ async function openGameSettings(game) {
   renderControlSettings(game, controls || []);
   renderTouchLayoutSettings(game, touchProfiles, controls || []);
   renderCoverSettings(game, customCover, coverFiles);
-  renderLibraryMetadata(game, displayTitle, tags || [], comment || "", () => renderCoverSettings(game, true, coverFiles));
+  renderLibraryMetadata(game, displayTitle, tags || [], comment || "");
   save.onclick = async () => {
     updateFontControls(true);
     try {
@@ -432,11 +410,6 @@ function renderGameFontFamily(game, family) {
   const report = message => { status.textContent = message || ""; };
   const actions = make("div", "tool-row");
   actions.append(localize(field("", name), "textContent", "浏览器字体名称"), localize(operation("", async () => {
-    const { family } = await api(`${route}?mtool=family`);
-    if (!family) throw new Error(t("游戏目录中没有可读取的 MTool 字体名称。"));
-    name.value = family;
-    report(t("已填入 MTool 字体名称。"));
-  }, report), "textContent", "读取 MTool 字体名称"), localize(operation("", async () => {
     const result = await api(route, { action: "family", family: name.value.trim() || null });
     name.value = result.fontFamily || "";
     report(t("已保存，下次启动生效。"));
@@ -445,7 +418,7 @@ function renderGameFontFamily(game, family) {
     localize(make("p", "detail", ""), "textContent", "浏览器中可用的字体优先显示。已上传的字体排在前面。"), status);
 }
 
-function renderLibraryMetadata(game, displayTitle, tags, comment, coverApplied) {
+function renderLibraryMetadata(game, displayTitle, tags, comment) {
   const panel = get("game-metadata-settings");
   panel.open = false;
   const title = document.createElement("input");
@@ -471,403 +444,22 @@ function renderLibraryMetadata(game, displayTitle, tags, comment, coverApplied) 
     if (record.lastPlayedAt) lines.push(localize(make("p", "detail", ""), "textContent", "最近游玩 · {arg1}", { arg1: formatPlayedAt(record.lastPlayedAt) }));
     history.replaceChildren(...lines);
   }
-  let importedHistory = {};
   showHistory(game);
   const persist = localize(operation("", async () => {
     const updated = await api(`game/${game.id}/metadata`, {
-      displayTitle: title.value, tags: tagInput.value.split(/[\r\n]+/).map(tag => tag.trim()).filter(Boolean), comment: note.value,
-      ...importedHistory
+      displayTitle: title.value, tags: tagInput.value.split(/[\r\n]+/).map(tag => tag.trim()).filter(Boolean), comment: note.value
     });
     title.value = updated.originalTitle ? updated.title : "";
     tagInput.value = updated.tags.join("\n");
     note.value = updated.comment || "";
-    importedHistory = {};
     showHistory(updated);
     get("game-settings-title").textContent = updated.title;
     renderLibrary(libraryGames.map(item => item.id === updated.id ? updated : item));
     localize(status, "textContent", "已保存游戏资料。");
   }, report), "textContent", "保存游戏资料");
-  const imported = renderMToolMetadata(game, record => {
-    if (record.displayTitle) title.value = record.displayTitle;
-    tagInput.value = record.tags.join("\n");
-    if (record.comment) note.value = record.comment;
-    importedHistory = playHistoryFields(record);
-    showHistory({ ...game, ...importedHistory });
-    report(t("已填入游戏资料。点击「保存游戏资料」应用。"));
-  }, coverApplied);
   get("game-metadata-editor").replaceChildren(localize(field("", title), "textContent", "显示名称"), localize(field("", tagInput), "textContent", "标签（每行一个）"),
-    localize(field("", note), "textContent", "游戏备注"), history, persist, status, imported);
+    localize(field("", note), "textContent", "游戏备注"), history, persist, status);
 }
-
-function renderMToolMetadata(game, fillMetadata, coverApplied) {
-  const base = `game/${game.id}/mtool-library`;
-  const picker = document.createElement("select");
-  const local = document.createElement("input");
-  local.type = "file";
-  local.accept = ".gljson,.zip";
-  const localCover = document.createElement("input");
-  localCover.type = "file";
-  const listing = localize(field("", picker), "textContent", "游戏附带的记录");
-  listing.hidden = true;
-  const preview = make("img", "mtool-import-cover");
-  preview.alt = t("MTool 封面预览");
-  preview.hidden = true;
-  preview.onerror = () => { preview.hidden = true; };
-  const coverCanvas = make("canvas", "mtool-import-cover");
-  coverCanvas.setAttribute("role", "img");
-  localize(coverCanvas, "aria-label", "MTool 封面预览");
-  coverCanvas.hidden = true;
-  const status = make("p", "detail");
-  status.setAttribute("role", "status");
-  const report = message => { status.textContent = message || ""; };
-  const note = make("p", "detail mtool-record-comment");
-  note.hidden = true;
-  let records = [];
-  let selected;
-  let selectedTemplate;
-  let selectedCover;
-  function select(record, template = record?.id ? { kind: "bundled", id: record.id } : undefined, picture = null) {
-    selected = record;
-    selectedTemplate = template;
-    selectedCover = picture?.file ?? null;
-    if (record?.cover && (template?.kind === "nas" || template?.kind === "bundled")) {
-      const query = template.kind === "nas" ? { "cover-file": template.path } : { cover: template.id };
-      selectedCover = `${PREFIX}/api/${base}?${new URLSearchParams(query)}`;
-    }
-    preview.removeAttribute("src");
-    preview.hidden = true;
-    coverCanvas.hidden = true;
-    report(record ? [record.displayTitle, record.directory, record.engine].filter(Boolean).join(" · ") : "");
-    fill.disabled = !record || !(record.displayTitle || record.tags.length || record.comment);
-    note.textContent = record?.comment || "";
-    note.hidden = !record?.comment;
-    importCover.hidden = !selectedCover;
-    exportRecord.hidden = !template;
-    if (picture) {
-      const { bitmap } = picture;
-      const scale = Math.min(1, 160 / Math.max(bitmap.width, bitmap.height));
-      coverCanvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      coverCanvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      coverCanvas.getContext("2d").drawImage(bitmap, 0, 0, coverCanvas.width, coverCanvas.height);
-      coverCanvas.hidden = false;
-    } else if (selectedCover) {
-      preview.src = selectedCover;
-      preview.hidden = false;
-    }
-  }
-  const fill = localize(operation("", () => fillMetadata(selected), report), "textContent", "填入游戏资料");
-  const exportRecord = localize(operation("", async () => {
-    const template = selectedTemplate;
-    if (!template) return;
-    const picture = selectedCover;
-    const source = picture instanceof File ? { ...template,
-      cover: { name: picture.name, data: encodeBytes(await picture.arrayBuffer()) } } : template;
-    if (selectedTemplate !== template) return;
-    const response = await fetch(`${PREFIX}/api/${base}`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "export", source })
-    });
-    if (!response.ok) throw new Error((await response.json()).error);
-    const name = /filename="([a-f0-9]{32}(?:\.gljson|-gameLib\.zip))"/i.exec(response.headers.get("content-disposition") || "")?.[1];
-    if (!name) throw new Error("mtool-library-format");
-    const data = await response.blob();
-    if (selectedTemplate !== template) return;
-    downloadData(data, name, data.type);
-    report(t("已导出游戏资料。"));
-  }, report), "textContent", "导出已保存的游戏资料");
-  const importCover = localize(operation("", async () => {
-    const source = selectedCover;
-    if (!source) return;
-    let blob = source;
-    if (typeof source === "string") {
-      const response = await fetch(source);
-      if (!response.ok) throw new Error("mtool-library-file");
-      blob = await response.blob();
-      try { (await createImageBitmap(blob)).close(); }
-      catch { throw new Error("cover-format"); }
-    }
-    if (selectedCover !== source) return;
-    await api(`game/${game.id}/cover`, { action: "upload", data: encodeBytes(await blob.arrayBuffer()) });
-    coverApplied();
-    renderLibrary();
-    report(t("已使用 MTool 封面。"));
-  }, report), "textContent", "使用 MTool 封面");
-  picker.onchange = () => select(records.find(record => record.id === picker.value));
-  const buttons = make("div", "tool-row");
-  buttons.append(localize(operation("", async () => {
-    ({ records } = await api(base));
-    listing.hidden = !records.length;
-    picker.replaceChildren(new Option(t("选择记录"), ""), ...records.map(record => new Option(
-      [record.displayTitle || record.directory || record.id, record.match ? t("匹配") : ""].filter(Boolean).join(" · "), record.id)));
-    const match = records.filter(record => record.match);
-    picker.value = match.length === 1 ? match[0].id : "";
-    select(records.find(record => record.id === picker.value));
-    if (!records.length) report(t("游戏目录中没有可读取的 MTool 游戏库记录。"));
-  }, report), "textContent", "读取游戏附带的 MTool 游戏库"), localize(field("", local), "textContent", "MTool 游戏库文件"), localize(field("", localCover), "textContent", "配套 _pic（可选）"), localize(operation("", async () => {
-    const file = local.files[0];
-    if (!file) throw new Error("mtool-library-format");
-    let template, record, picture;
-    if (/\.zip$/i.test(file.name)) {
-      if (file.size > 6 * 1024 * 1024 + 192 * 1024) throw new Error("mtool-library-format");
-      const response = await fetch(`${PREFIX}/api/${base}`, {
-        method: "POST", headers: { "Content-Type": "application/zip" }, body: file
-      });
-      if (!response.ok) throw new Error((await response.json()).error);
-      const result = await response.json();
-      ({ template, record } = result);
-      if (result.picture) {
-        const { name, type, data } = result.picture;
-        const binary = atob(data);
-        const bytes = new Uint8Array(binary.length);
-        for (let index = 0; index < bytes.length; index++) bytes[index] = binary.charCodeAt(index);
-        picture = new File([bytes], name, { type });
-      }
-    } else {
-      if (file.size > 64 * 1024) throw new Error("mtool-library-format");
-      template = { kind: "upload", name: file.name, text: await file.text() };
-      ({ record } = await api(base, template));
-      picture = localCover.files[0];
-      if (picture && record.coverName?.toLowerCase() !== picture.name.toLowerCase()) throw new Error("mtool-library-file");
-    }
-    let bitmap;
-    if (picture) {
-      if (picture.size > 6 * 1024 * 1024) throw new Error("cover-size");
-      try { bitmap = await createImageBitmap(picture); }
-      catch { throw new Error("cover-format"); }
-    }
-    picker.value = "";
-    try { select(record, template, bitmap ? { file: picture, bitmap } : null); }
-    finally { bitmap?.close(); }
-  }, report), "textContent", "读取上传的记录"));
-  if (access?.gateway) buttons.append(localize(operation("", async () => {
-    const file = pickedPath(await nasPicker({ title: t("选择 MTool 游戏库记录"), directory: false, multiple: false,
-      accept: [".gljson"], sidebarGroup }));
-    if (!file) return;
-    const template = { kind: "nas", path: file };
-    const { record } = await api(base, template);
-    picker.value = "";
-    select(record, template);
-  }, report), "textContent", "从 NAS 选择 MTool 记录"));
-  const actions = make("div", "tool-row");
-  actions.append(fill, importCover, exportRecord);
-  select(null);
-  const panel = make("details", "setting-group translation-log");
-  panel.append(localize(make("summary", "", ""), "textContent", "导入 MTool 游戏资料"), buttons, listing, preview, coverCanvas, note, actions, status);
-  return panel;
-}
-
-function openMToolLibraryImport() {
-  const dialog = get("mtool-library-batch");
-  const apply = get("mtool-batch-apply");
-  const exportGames = get("mtool-batch-export");
-  const close = get("mtool-batch-close");
-  const source = document.createElement("input");
-  source.type = "file";
-  source.multiple = true;
-  const status = make("p", "detail");
-  status.setAttribute("role", "status");
-  const report = message => { status.textContent = message || ""; };
-  const rows = make("div", "mcenter-objects");
-  const actions = make("div", "tool-row");
-  const route = "mtool-library";
-  const canonical = name => (name || "").normalize("NFC").toLowerCase();
-  const targetGames = new Map(libraryGames.map(item => [item.id, item]));
-  let records = [];
-  let archive;
-  let uploaded = [];
-  let selected = new Map();
-  let importCover = new Set();
-  let generation = 0;
-  let busy = false;
-
-  function selectByName(record) {
-    const engine = record.engine.replace(/^RPG Maker\s+/i, "").toUpperCase();
-    const compatible = [...targetGames.values()].filter(game => !engine || engine === game.engine);
-    const directory = canonical(record.directory);
-    if (directory) {
-      const matches = compatible.filter(game => canonical(game.directory) === directory);
-      if (matches.length) return matches.length === 1 ? matches[0].id : "";
-    }
-    const original = canonical(record.originalTitle);
-    const matches = original ? compatible.filter(game => canonical(game.originalTitle || game.title) === original) : [];
-    return matches.length === 1 ? matches[0].id : "";
-  }
-  function updateApply() {
-    const matches = [...selected].filter(([, id]) => id);
-    apply.disabled = busy || !matches.length;
-    exportGames.hidden = !archive && !records.some(record => record.exportable);
-    exportGames.disabled = busy || !matches.length ||
-      matches.some(([index, id]) => !records[index].exportable || targetGames.get(id)?.path);
-  }
-  function draw(suggest = false) {
-    const chosen = new Set([...selected.values()].filter(Boolean));
-    rows.replaceChildren();
-    for (const [index, record] of records.entries()) {
-      if (suggest && !selected.has(index)) {
-        const match = selectByName(record);
-        if (match && !chosen.has(match)) {
-          selected.set(index, match);
-          chosen.add(match);
-        }
-      }
-      const picker = document.createElement("select");
-      picker.append(new Option(t("跳过这条"), ""));
-      for (const game of targetGames.values()) {
-        const label = [game.title, game.directory, game.engine].filter(Boolean).join(" · ");
-        picker.append(new Option(game.path ? t("{arg1}（新游戏）", { arg1: label }) : label, game.id));
-      }
-      picker.value = selected.get(index) || "";
-      picker.onchange = () => {
-        if (picker.value && [...selected].some(([row, id]) => row !== index && id === picker.value)) {
-          picker.value = selected.get(index) || "";
-          report(t("同一游戏只能匹配一份游戏库记录。"));
-          return;
-        }
-        selected.set(index, picker.value);
-        report();
-        updateApply();
-      };
-      const row = make("div", "tool-row");
-      row.append(make("b", "", record.displayTitle || record.directory || record.name),
-        make("span", "detail", [record.directory, ...record.tags].filter(Boolean).join(" · ")),
-        localize(field("", picker), "textContent", "匹配游戏"));
-      if (record.cover) {
-        const cover = document.createElement("input");
-        cover.type = "checkbox";
-        cover.checked = importCover.has(index);
-        cover.onchange = () => { if (cover.checked) importCover.add(index); else importCover.delete(index); };
-        row.append(localize(field("", cover), "textContent", "导入附带封面"));
-      }
-      if (record.comment) row.append(make("p", "detail mtool-record-comment", record.comment));
-      rows.append(row);
-    }
-    updateApply();
-  }
-  async function submitArchive(source, selection) {
-    const form = new FormData();
-    if (source.file) form.append("archive", source.file);
-    else for (const file of source.files) form.append("file", file);
-    if (selection) form.append("selection", JSON.stringify({ ...selection, digest: source.digest }));
-    const response = await fetch(`${PREFIX}/api/${route}`, {
-      method: "POST", headers: { "X-RPGMaker-Library-Archive": "1" }, body: form
-    });
-    if (!response.ok) throw new Error((await response.json()).error);
-    return response;
-  }
-  async function readRecords(input, archiveSource) {
-    const version = ++generation;
-    let result;
-    if (archiveSource?.file) {
-      const response = await fetch(`${PREFIX}/api/${route}`, {
-        method: "POST", headers: { "Content-Type": "application/zip" }, body: archiveSource.file
-      });
-      if (!response.ok) throw new Error((await response.json()).error);
-      result = await response.json();
-    } else if (archiveSource) result = await (await submitArchive(archiveSource)).json();
-    else result = await api(route, input);
-    if (version !== generation || !dialog.open) return;
-    archive = archiveSource ? { ...archiveSource, digest: result.digest } : undefined;
-    uploaded = input?.files || [];
-    records = result.records;
-    selected = new Map();
-    importCover = new Set(records.flatMap((record, index) => record.cover ? [index] : []));
-    draw(true);
-    report(t("已读取 {arg1} 份记录{arg2}。", { arg1: records.length, arg2: result.skipped ? t("，跳过 {arg1} 份", { arg1: result.skipped }) : "" }));
-  }
-  actions.append(localize(field("", source), "textContent", "MTool 游戏库记录"), localize(operation("", async () => {
-    const files = [...source.files].filter(file => /\.(?:gljson|zip)$/i.test(file.name) || /^[a-f0-9]{32}_pic$/i.test(file.name));
-    if (files.some(file => /\.zip$/i.test(file.name))) {
-      if (files.length !== 1 || files[0].size > 36 * 1024 * 1024) throw new Error("mtool-library-format");
-      await readRecords(undefined, { file: files[0] });
-      return;
-    }
-    const records = files.filter(file => /\.gljson$/i.test(file.name));
-    if (files.length !== records.length) {
-      if (!records.length || records.length > 300 || files.length > 600 ||
-        files.reduce((size, file) => size + file.size, 0) > 36 * 1024 * 1024) throw new Error("mtool-library-format");
-      await readRecords(undefined, { files });
-      return;
-    }
-    if (!files.length || files.length > 300 || files.some(file => file.size > 64 * 1024) ||
-      files.reduce((size, file) => size + file.size, 0) > 8 * 1024 * 1024) throw new Error("mtool-library-format");
-    await readRecords({ kind: "files", files: await Promise.all(files.map(async file => ({ name: file.name, text: await file.text() }))) });
-  }, report), "textContent", "读取游戏库文件"), localize(make("span", "detail", ""), "textContent", "可一并选择 .gljson 和配套的 _pic 文件，也可选择 ZIP。"));
-  if (access?.gateway) actions.append(localize(operation("", async () => {
-    const directory = pickedPath(await directoryPicker());
-    if (directory) await readRecords({ kind: "folder", path: directory });
-  }, report), "textContent", "从 NAS 选择游戏库目录"), localize(operation("", async () => {
-    if (!records.length) throw new Error(t("请先读取 MTool 游戏库。"));
-    const version = generation;
-    const directory = pickedPath(await directoryPicker());
-    if (!directory || version !== generation || !dialog.open) return;
-    const result = await api(route, { kind: "targets", path: directory,
-      directories: [...new Set(records.map(record => record.directory).filter(Boolean))] });
-    if (version !== generation || !dialog.open) return;
-    for (const game of result.games) if (!targetGames.has(game.id)) targetGames.set(game.id, game);
-    draw(true);
-    report(t("找到 {arg1} 个匹配的 MV / MZ 游戏目录。", { arg1: result.games.length }));
-  }, report), "textContent", "匹配 NAS 游戏目录"));
-  function setBusy(value) {
-    busy = value;
-    actions.inert = rows.inert = value;
-    close.disabled = value;
-    updateApply();
-  }
-  exportGames.onclick = async () => {
-    if (exportGames.disabled) return;
-    const selections = [...selected].filter(([, id]) => id).map(([index, id]) => {
-      const record = records[index];
-      if (archive) return { id, recordId: record.id };
-      if (record.templatePath) return { id, source: { kind: "nas", path: record.templatePath } };
-      return { id, source: { kind: "upload", ...uploaded[record.sourceIndex] } };
-    });
-    setBusy(true);
-    try {
-      const response = archive ? await submitArchive(archive, { kind: "export", selections }) :
-        await fetch(`${PREFIX}/api/${route}`, {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ kind: "export", selections })
-        });
-      if (!response.ok) throw new Error((await response.json()).error);
-      downloadData(await response.blob(), "MTool-gameLib.zip", "application/zip");
-      report(t("已导出 {arg1} 份游戏资料。", { arg1: selections.length }));
-    } catch (failure) {
-      report(errorText(failure.message));
-    } finally {
-      setBusy(false);
-    }
-  };
-  apply.onclick = async () => {
-    if (busy) return;
-    const selections = [...selected].filter(([, id]) => id).map(([index, id]) => {
-      const record = records[index];
-      const path = targetGames.get(id).path;
-      if (archive) return { id, path, recordId: record.id, cover: importCover.has(index) };
-      return { id, path, displayTitle: record.displayTitle, tags: record.tags,
-        comment: record.comment, ...playHistoryFields(record),
-        ...(importCover.has(index) ? { coverRecord: record.coverRecord } : {}) };
-    });
-    if (!selections.length) return;
-    setBusy(true);
-    try {
-      const request = { kind: "apply", selections };
-      const result = archive ? await (await submitArchive(archive, request)).json() : await api(route, request);
-      await refreshLibrary();
-      dialog.close();
-      const covers = result.importedCovers !== undefined ? t(" 导入 {arg1} 张封面，跳过 {arg2} 张。", { arg1: result.importedCovers, arg2: result.skippedCovers }) : "";
-      notify(t("已添加 {arg1} 款游戏，更新 {arg2} 款游戏的资料。{arg3}", { arg1: result.added, arg2: result.updated, arg3: covers }));
-    } catch (failure) {
-      report(errorText(failure.message));
-    } finally {
-      setBusy(false);
-    }
-  };
-  close.onclick = () => dialog.close();
-  dialog.oncancel = event => { if (busy) event.preventDefault(); };
-  get("mtool-batch-content").replaceChildren(actions, status, rows);
-  updateApply();
-  dialog.showModal();
-}
-get("mtool-import").onclick = openMToolLibraryImport;
 function renderCoverSettings(game, customCover, coverFiles = []) {
   get("game-cover-settings").open = false;
   const editor = get("game-cover-editor");
@@ -1613,7 +1205,7 @@ function renderTranslationRules(initial, save, preview, csv, error) {
   const file = document.createElement("input");
   file.type = "file";
   file.accept = ".csv,text/csv";
-  interchange.append(localize(field("", file), "textContent", "MTool 规则 CSV"),
+  interchange.append(localize(field("", file), "textContent", "翻译修正规则 CSV"),
     localize(operation("", async () => {
       const selected = file.files[0];
       if (!selected || selected.size > 256 * 1024) throw new Error("translation-rules");
@@ -1628,7 +1220,7 @@ function renderTranslationRules(initial, save, preview, csv, error) {
     }, error), "textContent", "导入 CSV"),
     localize(operation("", async () => {
       const result = await csv({ csvAction: "format", rules });
-      downloadData(result.csv, t("MTool-翻译修正规则.csv"), "text/csv;charset=utf-8");
+      downloadData(result.csv, t("翻译修正规则.csv"), "text/csv;charset=utf-8");
     }, error), "textContent", "导出 CSV"));
   const sample = make("details", "translation-log");
   const original = document.createElement("textarea");
@@ -1639,8 +1231,6 @@ function renderTranslationRules(initial, save, preview, csv, error) {
   }
   const output = make("p", "translation-original translation-rule-result");
   output.setAttribute("role", "status");
-  const includeMCenter = document.createElement("input");
-  includeMCenter.type = "checkbox";
   const showSkipped = document.createElement("input");
   showSkipped.type = "checkbox";
   const details = make("details", "translation-log");
@@ -1659,14 +1249,9 @@ function renderTranslationRules(initial, save, preview, csv, error) {
   let traceSteps = [];
   const visibleSteps = () => traceSteps.filter(step => showSkipped.checked || step.status === "applied");
   const stepTitle = step => {
-    const origin = step.stage === "mcenter" ? "MCenter" : t("游戏库");
+    const origin = t("游戏库");
     return t("{arg1}第 {arg2} 条 · {arg3}", { arg1: origin, arg2: step.index, arg3: statusLabels[step.status] || step.status });
   };
-  const sourceScopes = { bundled: t("游戏自带"), game: t("该游戏已安装"), shared: t("同引擎共享") };
-  const sourceText = source => source && [
-    sourceScopes[source.scope], source.bundleName, source.collectionName,
-    t("#{arg1} 中第 {arg2} 条可用规则", { arg1: source.collectionId, arg2: source.index })
-  ].filter(Boolean).join(" · ");
   const patternText = (text, flags) => flags === null ? text : `/${text}/${flags}`;
   const ruleText = step => [
     step.original ? t("原文条件 {arg1}", { arg1: patternText(step.original, step.originalFlags) }) : null,
@@ -1674,7 +1259,7 @@ function renderTranslationRules(initial, save, preview, csv, error) {
   ].filter(Boolean).join("\n");
   const copyTrace = localize(operation("", async () => {
     traceCopyText.value = [traceSummary.textContent, t("试算结果\n{arg1}", { arg1: output.textContent }), ...visibleSteps().map(step => [
-      stepTitle(step), sourceText(step.source), ruleText(step),
+      stepTitle(step), ruleText(step),
       step.before !== step.after ? t("替换前\n{arg1}\n替换后\n{arg2}", { arg1: step.before, arg2: step.after }) : null
     ].filter(Boolean).join("\n"))].join("\n\n");
     if (navigator.clipboard?.writeText) {
@@ -1698,7 +1283,6 @@ function renderTranslationRules(initial, save, preview, csv, error) {
     for (const step of visibleSteps()) {
       const entry = make("div", "tool-entry");
       entry.append(make("b", "", stepTitle(step)));
-      if (step.source) entry.append(make("p", "detail", sourceText(step.source)));
       entry.append(make("p", "translation-original", ruleText(step)));
       if (step.before !== step.after) entry.append(make("p", "translation-original", step.before),
         make("p", "translation-original", step.after));
@@ -1711,10 +1295,9 @@ function renderTranslationRules(initial, save, preview, csv, error) {
   details.append(localize(make("summary", "", ""), "textContent", "逐条试算"), localize(field("", showSkipped), "textContent", "显示未替换的规则"), traceSummary,
     copyTrace, traceCopyStatus, traceCopyField, traceRows);
   sample.append(localize(make("summary", "", ""), "textContent", "试算规则"), localize(field("", original), "textContent", "测试原文"), localize(field("", translated), "textContent", "测试译文"),
-    localize(field("", includeMCenter), "textContent", "包含已启用的 MCenter 修正"),
     localize(operation("", async () => {
       if (!translated.value) throw new Error(t("请输入待修正的译文。"));
-      const result = await preview(rules, original.value, translated.value, includeMCenter.checked);
+      const result = await preview(rules, original.value, translated.value);
       output.textContent = result.translated || t("修正后为空。");
       traceSteps = result.steps;
       const applied = traceSteps.filter(step => step.status === "applied").length;
@@ -2000,18 +1583,7 @@ async function renderTranslations(game, parent, error, runtime, live) {
       details.textContent = cursor ? t("已提取 {arg1} 条，正在读取剩余文本…", { arg1: originals.size }) :
         t("已提取 {arg1} 条文本{arg2}。", { arg1: originals.size, arg2: limited ? t("，部分数据文件无法读取或超出大小限制") : "" });
     } while (cursor);
-    let texts = [...originals];
-    if (runtime && (await runtime({ action: "mcenter-text-status" })).filters) {
-      localize(details, "textContent", "正在处理 {arg1} 条提取文本。", { arg1: texts.length });
-      const transformed = new Set();
-      for (let offset = 0; offset < texts.length; offset += 200) {
-        const batch = await runtime({ action: "mcenter-text-filter", texts: texts.slice(offset, offset + 200) });
-        for (const text of batch) if (text.trim()) transformed.add(text);
-      }
-      texts = [...transformed];
-      localize(details, "textContent", "MCenter 文本提取脚本处理后得到 {arg1} 条词条。", { arg1: texts.length });
-    }
-    return texts.map(text => [text, dictionary.get(text) || ""]);
+    return [...originals].map(text => [text, dictionary.get(text) || ""]);
   }
   const actions = make("div", "actions");
   const sourceActions = make("div", "actions");
@@ -2244,7 +1816,7 @@ async function renderTranslations(game, parent, error, runtime, live) {
       const { metadata, entries } = await api(`${route}?export=applied`);
       downloadJson(Object.fromEntries([...metadata, ...entries]), "ManualTransFile.json");
     }, error), "textContent", "导出已应用修正的词表"));
-  mtoolExport.append(localize(make("summary", "", ""), "textContent", "导出 MTool 待译文件"), mtoolExportActions);
+  mtoolExport.append(localize(make("summary", "", ""), "textContent", "导出 MTool 兼容词表"), mtoolExportActions);
   const editActions = make("details", "setting-group translation-log");
   const editStatus = make("p", "detail");
   editStatus.setAttribute("role", "status");
@@ -2292,8 +1864,8 @@ async function renderTranslations(game, parent, error, runtime, live) {
     const updates = await api(`game/${game.id}/translation-rules`, { rules });
     settings = { ...settings, rules: updates.rules };
     if (runtime) await runtime({ action: "translation-reload", settings });
-  }, (rules, original, translated, includeMCenter) =>
-    api(`game/${game.id}/translation-rules`, { rules, original, translated, preview: true, trace: true, includeMCenter }),
+  }, (rules, original, translated) =>
+    api(`game/${game.id}/translation-rules`, { rules, original, translated, preview: true, trace: true }),
   payload => api(`game/${game.id}/translation-rules`, payload), error);
   const termPath = `game/${game.id}/translation-terms`;
   const termEditor = renderTermEditor(() => api(termPath), () => settings, async (terms, sourceId, expected) => {
@@ -2306,10 +1878,6 @@ async function renderTranslations(game, parent, error, runtime, live) {
     return result.terms;
   }, error);
   box.append(ruleEditor.panel);
-  if (!runtime) box.append(renderMCenter(game, error, async () => {
-    const latest = await api(route);
-    settings = { ...settings, mcenterRules: latest.mcenterRules || [], mcenterFilterIds: latest.mcenterFilterIds || [] };
-  }));
   box.append(termEditor.panel);
   const deviceTranslation = typeof globalThis.Translator?.create === "function";
   const serviceTranslation = access?.translationService === true;
@@ -2572,545 +2140,6 @@ async function renderTranslations(game, parent, error, runtime, live) {
       }
     };
   }, ruleEditor.addDraft));
-}
-
-function renderMCenter(game, error, onChange, runtime) {
-  const route = `game/${game.id}/mcenter`;
-  const panel = make("details", "setting-group translation-log");
-  const scopePicker = document.createElement("select");
-  scopePicker.append(new Option(t("当前游戏"), "game"), new Option(t("账号共享 · {arg1}", { arg1: game.engine }), "shared"));
-  const requestCenter = (body, id) => {
-    const scope = scopePicker.value;
-    if (body !== undefined) return api(route, { ...body, scope });
-    const query = new URLSearchParams({ scope });
-    if (id) query.set("id", id);
-    return api(`${route}?${query}`);
-  };
-  const file = document.createElement("input");
-  file.type = "file";
-  file.accept = ".json,application/json";
-  const state = make("p", "detail");
-  state.setAttribute("role", "status");
-  const gameBundleToggle = document.createElement("input");
-  gameBundleToggle.type = "checkbox";
-  gameBundleToggle.disabled = true;
-  const gameBundleStatus = make("p", "detail");
-  gameBundleStatus.setAttribute("role", "status");
-  const gameBundleField = localize(field("", gameBundleToggle), "textContent", "自动加载游戏自带的合集修正");
-  const items = make("div", "mcenter-objects");
-  const picker = document.createElement("select");
-  const pickerField = localize(field("", picker), "textContent", "已安装合集");
-  const editor = make("details", "setting-group translation-log");
-  const collectionEditor = make("details", "setting-group translation-log");
-  const collectionName = document.createElement("input");
-  const collectionLocal = document.createElement("input");
-  const collectionItems = make("div", "mcenter-objects");
-  const collectionStatus = make("p", "detail");
-  collectionName.maxLength = 120;
-  collectionLocal.type = "checkbox";
-  collectionStatus.setAttribute("role", "status");
-  const scriptName = document.createElement("input");
-  const scriptBody = document.createElement("textarea");
-  const scriptAuto = document.createElement("input");
-  const scriptMode = document.createElement("select");
-  scriptMode.append(new Option(t("游戏内脚本"), "direct"), new Option(t("v8Eval 调用"), "bridge"),
-    new Option(t("存读档命令"), "command"), new Option(t("文本提取处理"), "text"),
-    new Option(t("对白记录"), "dialogue"), new Option(t("倍速设置"), "speed"),
-    new Option(t("已核对的 RPG Maker 插件"), "plugin"), new Option(t("已核对的 RGSS／V8 脚本"), "hybrid"),
-    new Option(t("自动关闭联动保存"), "disable-linked"), new Option(t("MCenter 按键配置系统"), "keymapper"),
-    new Option(t("MCenter 快速存读档与标签"), "quick-save"));
-  const scriptTiming = document.createElement("select");
-  scriptTiming.append(new Option(t("游戏脚本加载后"), "ready"), new Option(t("游戏脚本加载前"), "preload"));
-  const timingField = localize(field("", scriptTiming), "textContent", "自动执行时机");
-  const editorStatus = make("p", "detail");
-  editorStatus.setAttribute("role", "status");
-  scriptName.maxLength = 120;
-  scriptBody.rows = 9;
-  scriptBody.maxLength = 96 * 1024;
-  scriptBody.spellcheck = false;
-  scriptAuto.type = "checkbox";
-  const selected = new Set();
-  const scripts = new Set();
-  let bundle;
-  let source;
-  let initialized = false;
-  let installed = [];
-  let generation = 0;
-  let editing;
-  let viewed;
-  let editorVersion = 0;
-  let editorBusy = false;
-  let editingCollection;
-  const collectionDependencies = new Set();
-  const report = message => { if (message) error(message); };
-  function showGameBundle(info) {
-    if (!info) return;
-    gameBundleToggle.checked = info.enabled;
-    gameBundleToggle.disabled = false;
-    gameBundleStatus.textContent = info.sharedError ? t("已启用的合集超过容量上限，本游戏仅应用自己的合集。") :
-      info.updateAvailable ? t("游戏自带的合集已更新。检查更新后可重新应用。") :
-      info.sourceUnavailable ? t("游戏自带的合集已暂停。请确认文件存在并且可读。") :
-      info.error ? errorText(info.error, "游戏目录中的合集无法读取。") :
-      info.installed ? t("由当前游戏已安装的合集管理。") :
-      info.name ? t("{arg1} · {arg2} 条翻译修正", { arg1: info.name, arg2: info.activeRules }) : "";
-  }
-  gameBundleToggle.onchange = async () => {
-    const enabled = gameBundleToggle.checked;
-    gameBundleToggle.disabled = true;
-    try {
-      const response = await requestCenter({ action: "game-bundle", enabled });
-      showGameBundle(response.gameBundle);
-      await onChange();
-    } catch (failure) {
-      gameBundleToggle.checked = !enabled;
-      gameBundleToggle.disabled = false;
-      report(errorText(failure.message));
-    }
-  };
-  function setEditorBusy(busy) {
-    editorBusy = busy;
-    scriptName.disabled = scriptBody.disabled = busy;
-    scriptMode.disabled = busy || Boolean(viewed);
-    updateTiming();
-    saveScript.disabled = copyScript.disabled = busy;
-  }
-  function setEditor(mode, script, existing) {
-    editing = mode === "edit" ? existing : undefined;
-    viewed = mode === "view" ? script : undefined;
-    scriptName.value = script?.name || "";
-    scriptBody.value = script?.code || "";
-    scriptAuto.checked = Boolean(script?.autoLoad);
-    scriptMode.value = script?.mode || "direct";
-    scriptTiming.value = script?.timing || "ready";
-    updateTiming();
-    const readOnly = mode === "view";
-    scriptName.readOnly = scriptBody.readOnly = readOnly;
-    setEditorBusy(false);
-    saveScript.hidden = readOnly;
-    copyScript.hidden = !readOnly;
-    editorStatus.textContent = "";
-    editor.open = true;
-  }
-  function copyBody(script) {
-    return ["dialogue", "speed", "plugin", "hybrid", "disable-linked", "keymapper", "quick-save"].includes(script.mode) ? script.code :
-      script.code.replace(/^[ \t]*\/\/[^\r\n]*(?:@Evalv8|@AutoLoad|@AppPreload|@FnOSPreload)[^\r\n]*(?:\r\n?|\n|$)/i, "");
-  }
-  function updateTiming() {
-    const command = ["command", "dialogue", "speed"].includes(scriptMode.value);
-    if (command) scriptAuto.checked = false;
-    scriptAuto.disabled = editorBusy || Boolean(viewed) || command || ["plugin", "hybrid", "disable-linked", "keymapper", "quick-save"].includes(scriptMode.value);
-    scriptTiming.disabled = editorBusy || Boolean(viewed);
-    timingField.hidden = !scriptAuto.checked || scriptMode.value !== "direct";
-  }
-  async function openScript(item, expected, edit = false) {
-    const revision = ++editorVersion;
-    localize(editorStatus, "textContent", "正在读取脚本。");
-    editor.open = true;
-    setEditorBusy(true);
-    try {
-      const script = await requestCenter({ action: "source", id: item.id, expected });
-      if (revision !== editorVersion) return;
-      if (edit) setEditor("edit", { ...script, code: copyBody(script) }, { expected, id: item.id });
-      else setEditor("view", script);
-    } catch (failure) {
-      if (revision === editorVersion) {
-        editorStatus.textContent = "";
-        setEditorBusy(false);
-      }
-      throw failure;
-    }
-  }
-  function drawCollectionItems() {
-    collectionItems.replaceChildren();
-    for (const entry of installed) {
-      if (entry.id === editingCollection) continue;
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.checked = collectionDependencies.has(entry.id);
-      check.onchange = () => {
-        if (check.checked) collectionDependencies.add(entry.id);
-        else collectionDependencies.delete(entry.id);
-      };
-      collectionItems.append(field(entry.name, check));
-    }
-  }
-  function openCollection(existing) {
-    editingCollection = existing?.id;
-    collectionName.value = existing?.name || "";
-    collectionLocal.checked = Boolean(existing?.components?.localRules);
-    collectionDependencies.clear();
-    for (const id of existing?.components?.ids || []) collectionDependencies.add(id);
-    collectionStatus.textContent = "";
-    collectionEditor.open = true;
-    drawCollectionItems();
-    collectionName.focus();
-  }
-  function draw() {
-    items.replaceChildren();
-    gameBundleField.hidden = gameBundleStatus.hidden = scopePicker.value !== "game";
-    inspectGame.hidden = scopePicker.value !== "game";
-    picker.replaceChildren(...(source || !installed.length ? [new Option(source ? t("当前预览") : t("尚未安装"), "")] : []),
-      ...installed.map(entry => new Option(entry.name, entry.id)));
-    picker.value = source ? "" : bundle?.id || "";
-    pickerField.hidden = !installed.length;
-    editCollection.hidden = !bundle?.components || Boolean(source);
-    checkUpdate.hidden = !(bundle?.catalogId || bundle?.bundled) || Boolean(source);
-    apply.disabled = !bundle;
-    remove.hidden = !bundle || Boolean(source);
-    exportBundle.hidden = !bundle || Boolean(source);
-    keymapActions.hidden = Boolean(runtime || source) ||
-      !bundle?.objects.some(item => item.scriptMode === "keymapper" && bundle.scripts?.includes(item.id));
-    quickSaveActions.hidden = Boolean(runtime || source) ||
-      !bundle?.objects.some(item => item.scriptMode === "quick-save" && bundle.scripts?.includes(item.id));
-    if (!bundle) {
-      localize(state, "textContent", "尚未选择合集。");
-      return;
-    }
-    const skipped = bundle.objects.reduce((count, item) => count + (item.skipped || 0), 0);
-    const unavailable = bundle.objects.filter(item => item.type === "script" && item.scriptStatus !== "game").length;
-    const status = source ? (bundle.updatedFrom === bundle.id ? t("已重新解析原合集，待应用") :
-      bundle.updatedFrom ? t("发现新版本，待应用") : t("待导入")) : t("已启用 {arg1} 条翻译修正", { arg1: bundle.activeRules });
-    state.textContent = [bundle.name, status, scripts.size ? t("已选择 {arg1} 个游戏内脚本", { arg1: scripts.size }) : "",
-      unavailable ? t("{arg1} 个脚本运行类型待适配", { arg1: unavailable }) : "",
-      skipped ? t("{arg1} 条规则超出支持范围", { arg1: skipped }) : "", bundle.missing.length ? t("缺失引用 {arg1} 项", { arg1: bundle.missing.length }) : ""]
-      .filter(Boolean).join(" · ");
-    const roots = new Set(bundle.roots);
-    for (const item of bundle.objects.toSorted((a, b) => Number(roots.has(b.id)) - Number(roots.has(a.id)))) {
-      const row = make("div", "tool-row");
-      const type = { coll: t("合集"), trs: t("翻译修正"), script: t("脚本"), other: t("其他条目") }[item.type];
-      const label = `${item.name || t("未命名")} · #${item.id}`;
-      const scriptDetail = item.scriptStatus === "game" ?
-        (item.timing === "preload" ? t("游戏脚本加载前运行") : item.autoLoad ? t("下次启动运行") : t("手动运行")) :
-        item.scriptStatus === "size" ? t("大小超出支持范围") : item.scriptStatus === "target" ? t("运行类型待适配") : "";
-      const scriptLabels = { bridge: t("v8Eval 调用"), command: t("存读档命令"), text: t("文本提取处理"),
-        dialogue: t("对白记录"), speed: t("倍速设置"), plugin: t("RPG Maker 插件"), hybrid: t("RGSS／V8 脚本"),
-        "disable-linked": t("联动保存设置"), keymapper: t("MCenter 按键配置系统"), "quick-save": t("MCenter 快速存读档与标签") };
-      const text = make("span", "detail", [type, scriptLabels[item.scriptMode],
-        item.gameEngine, item.children ? t("引用 {arg1} 项", { arg1: item.children.length }) : "",
-        item.type === "trs" ? t("{arg1} 条", { arg1: item.ruleCount }) : "", !item.compatible ? t("引擎不匹配") : "", scriptDetail]
-        .filter(Boolean).join(" · "));
-      if (item.type === "coll" || (item.type === "trs" && item.compatible && item.ruleCount)) {
-        const check = document.createElement("input");
-        check.type = "checkbox";
-        check.checked = selected.has(item.id);
-        check.onchange = () => check.checked ? selected.add(item.id) : selected.delete(item.id);
-        row.append(field(label, check));
-      } else if (item.scriptStatus === "game") {
-        const check = document.createElement("input");
-        check.type = "checkbox";
-        check.checked = scripts.has(item.id);
-        check.onchange = () => {
-          if (check.checked) scripts.add(item.id);
-          else scripts.delete(item.id);
-        };
-        row.append(field(label, check));
-        if (!source) {
-          row.append(localize(operation("", () => openScript(item, bundle.id), report), "textContent", "查看脚本"));
-          if (bundle.local && !bundle.components) row.append(localize(operation("", () => openScript(item, bundle.id, true), report), "textContent", "编辑脚本"));
-        }
-        if (runtime && !source && item.timing !== "preload" && bundle.scripts?.includes(item.id)) {
-          row.append(localize(operation("", async () => {
-            const { script, toolResult } = await requestCenter({ action: "run", id: item.id, expected: bundle.id });
-            const result = toolResult ?? await runtime({ action: "mcenter-script", script });
-            if (toolResult?.linked === false && active?.game.id === game.id) active.linkedBackup = false;
-            const messages = toolResult?.linked === false ? [t("已自动关闭联动保存")] :
-              Array.isArray(result.messages) ? result.messages.slice(0, 4).map(text => String(text).slice(0, 300)) : [];
-            state.textContent = [t("已运行脚本 · {arg1}", { arg1: item.name || item.id }), ...messages].join(" · ");
-            if (result.close) panel.closest("dialog")?.close();
-            if (result.openDialogue) showDialogue(true);
-          }, report), "textContent", "运行脚本"));
-        }
-      } else {
-        row.append(make("b", "", label));
-      }
-      row.append(text);
-      items.append(row);
-    }
-  }
-  function update(next, pending, nextInstalled) {
-    initialized = true;
-    bundle = next;
-    source = pending;
-    if (nextInstalled) installed = nextInstalled;
-    if (collectionEditor.open) drawCollectionItems();
-    selected.clear();
-    scripts.clear();
-    for (const id of next?.scripts || []) scripts.add(id);
-    for (const id of (pending && !next.updatedFrom ? next.roots : next?.selected || [])) {
-      if (next.objects.some(item => item.id === id && (item.type === "coll" ||
-          (item.type === "trs" && item.compatible && item.ruleCount)))) selected.add(id);
-    }
-    draw();
-  }
-  async function inspect(next) {
-    const revision = ++generation;
-    const result = await requestCenter({ action: "inspect", source: next });
-    if (revision === generation) update(result.bundle, next);
-  }
-  picker.onchange = async () => {
-    if (!picker.value) return;
-    const revision = ++generation;
-    try {
-      const result = await requestCenter(undefined, picker.value);
-      if (revision === generation) update(result.bundle, undefined, result.installed);
-    } catch (failure) { report(errorText(failure.message)); }
-  };
-  const apply = localize(operation("", async () => {
-    if (!bundle) return;
-    const revision = ++generation;
-    const refreshGameStatus = bundle.bundled;
-    const result = await requestCenter({ action: source ? "install" : "select", source, expected: bundle.id,
-      selected: [...selected], scripts: [...scripts], updatedFrom: bundle.updatedFrom });
-    if (revision === generation) update(result.bundle, undefined, result.installed);
-    if (refreshGameStatus && revision === generation) {
-      const fresh = await requestCenter();
-      if (revision === generation) showGameBundle(fresh.gameBundle);
-    }
-    await onChange();
-  }, report), "textContent", "应用合集所选条目");
-  const remove = localize(operation("", async () => {
-    if (!bundle || source) return;
-    const revision = ++generation;
-    const result = await requestCenter({ action: "clear", expected: bundle.id });
-    if (revision === generation) update(result.bundle, undefined, result.installed);
-    await onChange();
-  }, report), "textContent", "卸载 MCenter 合集");
-  const checkUpdate = localize(operation("", async () => {
-    if (!(bundle?.catalogId || bundle?.bundled) || source) return;
-    const revision = ++generation;
-    const result = await requestCenter({ action: "check-update", expected: bundle.id });
-    if (revision !== generation) return;
-    if (result.bundle) update(result.bundle, result.bundle.bundled ? { kind: "game" }
-      : { kind: "catalog", id: result.bundle.catalogId });
-    else localize(state, "textContent", "目录中的合集与已安装版本相同。");
-  }, report), "textContent", "检查合集更新");
-  const exportBundle = localize(operation("", async () => {
-    if (!bundle || source) return;
-    const { objects } = await requestCenter({ action: "export", expected: bundle.id });
-    downloadJson(objects, "CollData.json");
-  }, report), "textContent", "导出选中合集");
-  const keymapFile = document.createElement("input");
-  keymapFile.type = "file";
-  keymapFile.accept = ".json,application/json";
-  const keymapActions = make("div", "tool-row");
-  keymapActions.append(localize(field("", keymapFile), "textContent", "MCenter 按键配置 JSON"),
-    localize(operation("", async () => {
-      const file = keymapFile.files[0];
-      if (!file) throw new Error(t("请选择要导入的按键配置。"));
-      if (file.size > 64 * 1024) throw new Error(t("按键配置不能超过 64 KiB。"));
-      await requestCenter({ action: "keymapper-write", data: await file.text() });
-      keymapFile.value = "";
-      localize(state, "textContent", "已导入 MCenter 按键配置，下次游玩生效。");
-    }, report), "textContent", "导入并替换按键配置"),
-    localize(operation("", async () => {
-      const { data } = await requestCenter({ action: "keymapper-read" });
-      if (data === null) throw new Error(t("当前游戏还没有保存的按键配置。"));
-      downloadJson(data, "keybinds_game.json");
-    }, report), "textContent", "导出按键配置"));
-  const quickSaveFile = document.createElement("input");
-  quickSaveFile.type = "file";
-  quickSaveFile.accept = ".json,application/json";
-  quickSaveFile.multiple = true;
-  const quickSaveActions = make("div", "tool-row");
-  quickSaveActions.append(localize(field("", quickSaveFile), "textContent", "MCenter 快速存档文件"),
-    localize(operation("", async () => {
-      const files = [...quickSaveFile.files];
-      if (!files.length || files.length > 2 || files.some(file => file.size > 256 * 1024 ||
-        !/^(quickslot|tags)\.json$/i.test(file.name))) throw new Error(t("请选择 quickslot.json 或 tags.json。"));
-      if (!confirm(t("替换对应的快速槽位或标签？下次游玩生效。"))) return;
-      await requestCenter({ action: "quick-save-import",
-        files: await Promise.all(files.map(async file => ({ name: file.name, text: await file.text() }))) });
-      quickSaveFile.value = "";
-      localize(state, "textContent", "已导入 MCenter 快速槽位或标签，下次游玩生效。");
-    }, report), "textContent", "导入槽位或标签"));
-  for (const [label, key, filename] of [[t("导出快速槽位"), "QuickSaveSystem_slot", "quickslot.json"],
-    [t("导出槽位标签"), "QuickSave_Tags", "tags.json"]]) {
-    quickSaveActions.append(operation(label, async () => {
-      const { data } = await requestCenter({ action: "quick-save-read" });
-      if (!data[key]) throw new Error(t("当前游戏还没有保存此项设置。"));
-      downloadData(data[key], filename, "application/json");
-    }, report));
-  }
-  const exportLocal = localize(operation("", async () => {
-    const { objects } = await requestCenter({ action: "export-local" });
-    downloadJson(objects, "CollData.json");
-  }, report), "textContent", "将本地修正规则导出为合集");
-  const newScript = localize(operation("", () => {
-    editorVersion++;
-    setEditor("create");
-    scriptName.focus();
-  }, report), "textContent", "新建游戏内脚本");
-  const newCollection = localize(operation("", () => openCollection(), report), "textContent", "新建本地合集");
-  const editCollection = localize(operation("", () => openCollection(bundle), report), "textContent", "编辑本地合集");
-  const saveCollection = localize(operation("", async () => {
-    const result = await requestCenter({ action: "save-collection", expected: editingCollection, name: collectionName.value,
-      dependencies: [...collectionDependencies], localRules: collectionLocal.checked });
-    editingCollection = result.bundle.id;
-    update(result.bundle, undefined, result.installed);
-    localize(collectionStatus, "textContent", "已保存本地合集。");
-    await onChange();
-  }, report), "textContent", "保存本地合集");
-  collectionEditor.append(localize(make("summary", "", ""), "textContent", "本地合集编辑器"), localize(field("", collectionName), "textContent", "本地合集名称"),
-    localize(field("", collectionLocal), "textContent", "包含本地翻译修正"), collectionItems, saveCollection, collectionStatus);
-  const copyScript = localize(operation("", () => {
-    if (!viewed) return;
-    const sourceScript = viewed;
-    setEditor("create", { ...sourceScript, name: t("{arg1} 副本", { arg1: sourceScript.name.slice(0, 115) }), code: copyBody(sourceScript) });
-    scriptName.focus();
-  }, report), "textContent", "复制为本地脚本");
-  const saveScript = localize(operation("", async () => {
-    if (editorBusy) return;
-    const revision = ++editorVersion;
-    const request = { action: "save-script", ...editing, name: scriptName.value, body: scriptBody.value,
-      autoLoad: scriptAuto.checked, mode: scriptMode.value, timing: timingField.hidden ? undefined : scriptTiming.value };
-    editorStatus.textContent = "";
-    setEditorBusy(true);
-    try {
-      const result = await requestCenter(request);
-      if (revision !== editorVersion) return;
-      update(result.bundle, undefined, result.installed);
-      editing = { expected: result.bundle.id, id: result.bundle.roots[0] };
-      localize(editorStatus, "textContent", "已保存到本地合集。");
-      await onChange();
-    } finally {
-      if (revision === editorVersion) setEditorBusy(false);
-    }
-  }, report), "textContent", "保存本地脚本");
-  scriptAuto.addEventListener("change", updateTiming);
-  scriptMode.addEventListener("change", updateTiming);
-  for (const input of [scriptName, scriptBody, scriptAuto, scriptMode, scriptTiming]) {
-    input.addEventListener("input", () => { editorStatus.textContent = ""; });
-  }
-  const editorActions = make("div", "tool-row");
-  editorActions.append(saveScript, copyScript);
-  copyScript.hidden = true;
-  editor.append(localize(make("summary", "", ""), "textContent", "游戏内脚本编辑器"), localize(field("", scriptName), "textContent", "脚本名称"),
-    localize(field("", scriptMode), "textContent", "脚本运行方式"), localize(field("", scriptAuto), "textContent", "游戏启动时自动执行"), timingField,
-    localize(field("", scriptBody), "textContent", "脚本源码"), editorActions, editorStatus);
-  const actions = make("div", "tool-row");
-  const inspectGame = localize(operation("", () => inspect({ kind: "game" }), report), "textContent", "读取游戏目录合集");
-  actions.append(localize(field("", file), "textContent", "MCenter 合集 JSON"), localize(operation("", async () => {
-    const input = file.files[0];
-    if (!input || input.size > 1024 * 1024) throw new Error("mcenter-format");
-    await inspect({ kind: "upload", name: input.name, text: await input.text() });
-  }, report), "textContent", "预览上传的合集"), inspectGame, apply, remove, checkUpdate, exportBundle, exportLocal,
-  newScript, newCollection, editCollection);
-  panel.append(localize(make("summary", "", ""), "textContent", "MCenter 合集"), localize(field("", scopePicker), "textContent", "合集范围"), gameBundleField, gameBundleStatus,
-    pickerField, actions, renderMCenterCatalog(requestCenter, inspect, report),
-    state, items, keymapActions, quickSaveActions, editor, collectionEditor);
-  draw();
-  function loadScope() {
-    initialized = true;
-    const revision = ++generation;
-    void requestCenter().then(result => {
-      if (revision === generation) {
-        showGameBundle(result.gameBundle);
-        update(result.bundle, undefined, result.installed);
-      }
-    }).catch(failure => {
-      initialized = false;
-      report(errorText(failure.message));
-    });
-  }
-  panel.ontoggle = () => { if (panel.open && !initialized) loadScope(); };
-  scopePicker.onchange = () => {
-    editorVersion++;
-    editing = viewed = editingCollection = undefined;
-    editor.open = collectionEditor.open = false;
-    gameBundleToggle.disabled = true;
-    gameBundleStatus.textContent = "";
-    update(null, undefined, []);
-    loadScope();
-  };
-  return panel;
-}
-
-function renderMCenterCatalog(requestCenter, inspect, error) {
-  const panel = make("details", "setting-group translation-log");
-  const name = document.createElement("input");
-  name.maxLength = 100;
-  const type = document.createElement("select");
-  const names = { coll: t("合集"), trs: t("翻译修正"), script: t("脚本") };
-  type.append(new Option(t("全部"), ""), ...Object.entries(names).map(([value, label]) => new Option(label, value)));
-  const engineFilter = document.createElement("select");
-  engineFilter.append(new Option(t("当前引擎"), "current"), new Option(t("所有引擎及通用条目"), "all"));
-  const publicId = document.createElement("input");
-  publicId.type = "text";
-  publicId.inputMode = "numeric";
-  publicId.maxLength = 16;
-  const resultList = make("div", "mcenter-objects");
-  const choice = values => {
-    const input = document.createElement("select");
-    input.append(new Option(t("全部"), ""), ...values.map(([label, id]) => new Option(label, id)));
-    return input;
-  };
-  const sourceLanguage = choice(mcenterSourceLanguages.map(id => [t(mcenterLanguages[id]), id]));
-  const targetLanguage = choice(mcenterLanguages.map((label, id) => [t(label), id]));
-  const translationEngine = choice(mcenterProviders.map(value => [value, value]));
-  const ownerName = document.createElement("input");
-  ownerName.type = "search";
-  ownerName.maxLength = 80;
-  const ownerId = document.createElement("input");
-  ownerId.type = "text";
-  ownerId.inputMode = "numeric";
-  ownerId.maxLength = 16;
-  const status = make("p", "detail");
-  status.setAttribute("role", "status");
-  const paging = make("div", "tool-row");
-  let criteria = null;
-  let currentPage = 1;
-  let pages = 1;
-  let generation = 0;
-  async function load(page) {
-    const sequence = ++generation;
-    const result = await requestCenter({ action: "search", ...criteria, page });
-    if (sequence !== generation) return;
-    currentPage = result.page;
-    pages = Math.max(1, Math.ceil(result.total / result.pageSize));
-    status.textContent = result.total ? t("第 {arg1} / {arg2} 页", { arg1: currentPage, arg2: pages }) : t("未找到公开条目。");
-    resultList.replaceChildren();
-    for (const item of result.items) {
-      const row = make("div", "tool-row");
-      const languages = [mcenterLanguages[item.sourceLanguage], mcenterLanguages[item.targetLanguage]].filter(Boolean).map(label => t(label)).join(" → ");
-      row.append(make("b", "", item.name || `#${item.id}`),
-        make("span", "detail", [`#${item.id}`, names[item.type], item.gameEngine || t("通用"), item.owner,
-          languages, item.translationEngine,
-          item.compatible === false ? t("引擎不匹配") : ""].filter(Boolean).join(" · ")),
-        localize(operation("", () => inspect({ kind: "catalog", id: item.id }), error), "textContent", "预览公开条目"));
-      resultList.append(row);
-    }
-    paging.hidden = pages < 2;
-    previous.disabled = currentPage <= 1;
-    next.disabled = currentPage >= pages;
-  }
-  const search = localize(operation("", async () => {
-    criteria = { name: name.value, type: type.value, allEngines: engineFilter.value === "all",
-      sourceLanguage: sourceLanguage.value, targetLanguage: targetLanguage.value, translationEngine: translationEngine.value,
-      ownerName: ownerName.value, ownerId: ownerId.value.trim() };
-    await load(1);
-  }, error), "textContent", "搜索公开条目");
-  const previous = localize(operation("", () => currentPage > 1 ? load(currentPage - 1) : null, error), "textContent", "上一页公开条目");
-  const next = localize(operation("", () => currentPage < pages ? load(currentPage + 1) : null, error), "textContent", "下一页公开条目");
-  paging.append(previous, next);
-  paging.hidden = true;
-  const filters = make("div", "tool-row");
-  filters.append(localize(field("", name), "textContent", "公开条目名称"), localize(field("", type), "textContent", "公开条目类型"), localize(field("", engineFilter), "textContent", "搜索范围"), search);
-  const more = make("details", "setting-group translation-log");
-  const advanced = make("div", "tool-row");
-  advanced.append(localize(field("", sourceLanguage), "textContent", "目录原文语言"), localize(field("", targetLanguage), "textContent", "目录译文语言"),
-    localize(field("", translationEngine), "textContent", "目录翻译引擎"), localize(field("", ownerName), "textContent", "目录作者"), localize(field("", ownerId), "textContent", "目录作者 ID"));
-  more.append(localize(make("summary", "", ""), "textContent", "更多目录筛选"), advanced);
-  const direct = make("div", "tool-row");
-  const previewById = localize(operation("", async () => {
-    const id = publicId.value.trim();
-    if (!/^[1-9]\d{0,15}$/.test(id) || !Number.isSafeInteger(Number(id))) throw new Error("mcenter-selection");
-    await inspect({ kind: "catalog", id });
-  }, error), "textContent", "按 ID 预览");
-  direct.append(localize(field("", publicId), "textContent", "公开条目 ID"), previewById);
-  name.onkeydown = event => { if (event.key === "Enter") search.click(); };
-  publicId.onkeydown = event => { if (event.key === "Enter") previewById.click(); };
-  panel.append(localize(make("summary", "", ""), "textContent", "MTool Center 公开目录"), filters, more, direct, status, resultList, paging);
-  return panel;
 }
 
 function appendBackupRows(container, { backups, revision }, { read, write, refresh, error, game, canRestore = true }) {
@@ -3410,7 +2439,6 @@ async function openDataTools(game, inspectIndex = false) {
         error();
         const result = await api(route, { action: "linked-policy", linked: linked.checked });
         linked.checked = result.linked;
-        if (result.forced) error(t("MCenter 脚本已关闭联动保存。"));
       } catch (failure) {
         linked.checked = !linked.checked;
         error(errorText(failure.message));
@@ -3829,8 +2857,7 @@ async function playGame(game) {
       translations: snapshot.translations, controls: snapshot.controls, timedAutoSave: snapshot.timedAutoSave,
       fontFamily: snapshot.fontFamily, fontBytes, missingImageFallback: snapshot.missingImageFallback,
       missingAudioFallback: snapshot.missingAudioFallback,
-      preferLibraryTranslation: snapshot.preferLibraryTranslation,
-      mcenterScripts: snapshot.mcenterScripts }, "*", transfers);
+      preferLibraryTranslation: snapshot.preferLibraryTranslation }, "*", transfers);
   };
   const timer = setTimeout(() => {
     window.removeEventListener("message", ready);
@@ -3855,28 +2882,6 @@ async function playGame(game) {
         messages.push(t("翻译文件「{arg1}」{arg2}", { arg1: translation.source.name, arg2: errorText(translation.sourceError, "暂时无法加载") }));
       }
       if (snapshot.fontName && !data.customFont) messages.push(t("无法加载「{arg1}」，已使用游戏原字体。", { arg1: snapshot.fontName }));
-      if (Array.isArray(data.mcenterErrors)) {
-        for (const item of data.mcenterErrors.slice(0, 3)) {
-          messages.push(t("MCenter 脚本「{arg1}」运行失败。{arg2}", { arg1: String(item?.name || "").slice(0, 80), arg2: String(item?.message || "").slice(0, 150) }));
-        }
-      }
-      if (Array.isArray(data.mcenterNotices)) {
-        for (const item of data.mcenterNotices.slice(0, 4)) {
-          messages.push(`${String(item?.name || "MCenter").slice(0, 80)} · ${String(item?.message || "").slice(0, 300)}`);
-        }
-      }
-      if (snapshot.mcenterDisableLinked && session.linkedBackup && !session.checkedMCenterLinked) {
-        session.checkedMCenterLinked = true;
-        try {
-          const result = await api(`${route}/backups`, { action: "mcenter-linked" });
-          if (active !== session) return;
-          session.linkedBackup = result.linked;
-          messages.push(t("MCenter 脚本已自动关闭联动保存。"));
-        } catch (failure) {
-          if (active !== session) return;
-          messages.push(errorText(failure.message));
-        }
-      }
       notify(messages.join(" "));
       get("tools").disabled = false;
       touchToggle.disabled = false;
@@ -3923,7 +2928,7 @@ async function playGame(game) {
     }
     const respond = (result, transfers) => channel.port1.postMessage({ id: data.id, ...result }, transfers || []);
     if (!Number.isSafeInteger(data.id) ||
-        !["asset", "save", "translate-live", "snapshot-auto", "mcenter-keymapper", "mcenter-quick-save"].includes(data.type)) return;
+        !["asset", "save", "translate-live", "snapshot-auto"].includes(data.type)) return;
     if (session.pending >= 128) { respond({ error: "busy" }); return; }
     session.pending++;
     try {
@@ -3945,17 +2950,6 @@ async function playGame(game) {
           respond({ translations: data.texts.map((text, index) => matchingControlCodes(text, translated[index]) ? translated[index] : text) });
         }
         finally { live.busy = false; }
-      } else if (data.type === "mcenter-keymapper") {
-        const writing = data.data !== undefined;
-        if (writing && (typeof data.data !== "string" || data.data.length > 64 * 1024)) throw new Error("mcenter-script");
-        respond(await api(`${route}/mcenter`, writing ? { action: "keymapper-write", data: data.data } : { action: "keymapper-read" }));
-      } else if (data.type === "mcenter-quick-save") {
-        const writing = data.key !== undefined;
-        if (writing && (typeof data.key !== "string" || typeof data.value !== "string" || data.value.length > 256 * 1024)) {
-          throw new Error("mcenter-script");
-        }
-        const action = writing ? { action: "quick-save-write", key: data.key, value: data.value } : { action: "quick-save-read" };
-        respond(await api(`${route}/mcenter`, action));
       } else if (data.type === "snapshot-auto") {
         const { contents, global, config, mapName, playtime } = data;
         const result = await api(`${route}/save-inspector`, { action: "backup-timed", contents, global, config, mapName, playtime });
@@ -4038,24 +3032,13 @@ get("tools").onclick = () => {
     }, async payload => {
       const target = `game/${session.game.id}/lock-preset`;
       try {
-        if (payload?.archive || payload?.exportArchive) {
-          const importing = Boolean(payload.archive);
-          const response = await fetch(`${PREFIX}/api/${target}?mtool=archive`, {
-            method: "POST", headers: { "Content-Type": importing ? "application/zip" : "application/json" },
-            body: importing ? payload.archive : JSON.stringify({ locks: payload.exportArchive })
-          });
-          if (!response.ok) throw new Error((await response.json()).error);
-          return importing ? response.json() : response.blob();
-        }
-        return await api(`${target}${payload?.mtool ? `?mtool=${payload.mtool}` : ""}`, payload?.mtool ? undefined : payload);
+        return await api(target, payload);
       } catch (failure) {
         throw new Error(errorText(failure.message));
       }
     }, payload => api(`game/${session.game.id}/play-preset`, payload).catch(failure => {
       throw new Error(errorText(failure.message));
     }), payload => api(`game/${session.game.id}/timed-autosave`, payload).catch(failure => {
-      throw new Error(errorText(failure.message));
-    }), () => api(`game/${session.game.id}/play-preset?mtool=font`).catch(failure => {
       throw new Error(errorText(failure.message));
     }), {
       configureControls: async () => {
@@ -4070,14 +3053,6 @@ get("tools").onclick = () => {
         if (editor.isConnected) renderControlSettings(session.game, active?.controls ?? profiles.controls, editor, profiles);
       },
       inspectSaves: () => openDataTools(session.game, true),
-      renderCenter: (parent, error, runtime) => {
-        const center = renderMCenter(session.game, error, async () => {
-          const settings = await api(`game/${session.game.id}/translations`);
-          await runtime({ action: "translation-reload", settings });
-        }, runtime);
-        center.open = true;
-        parent.append(center);
-      },
       listBackups: () => api(`game/${session.game.id}/backups`),
       listMToolBackups: async options => {
         const { archives, limited, directory } = await api(`game/${session.game.id}/mtool-saves`, { action: "list", ...options });
@@ -4113,7 +3088,6 @@ get("tools").onclick = () => {
       try {
         const result = await api(`game/${session.game.id}/backups`, { action: "linked-policy", linked: value });
         session.linkedBackup = result.linked;
-        if (result.forced) notify(t("MCenter 脚本已关闭联动保存。"));
         return result.linked;
       } catch (failure) {
         throw new Error(errorText(failure.message));

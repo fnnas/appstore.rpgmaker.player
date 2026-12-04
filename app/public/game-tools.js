@@ -1,5 +1,5 @@
 import { currentLocale, localize, t } from "./ui-language.js";
-import { copyLockVariable, exportMToolLocks, importMToolLocks, mtoolLockFiles, mtoolLockLimit } from "./mtool-locks.js";
+import { copyLockVariable } from "./game-locks.js";
 
 const get = id => document.getElementById(id);
 const dialog = get("runtime-tools");
@@ -17,11 +17,11 @@ const sections = {
   states: "状态", variables: "变量", switches: "开关", selfSwitches: "独立开关", maps: "地图", mapEx: "地图Ex", events: "地图事件",
   worldEvents: "跨地图事件搜索", commonEvents: "公共事件", interpreter: "正在运行的事件", translation: "翻译词表",
   audio: "试听配乐", console: "游戏控制台", playBackups: "游玩存档备份", dataSearch: "游戏数据搜索与锁定",
-  dataEdit: "数据修改", eventCommands: "事件解释器", filters: "画面滤镜", mcenter: "MCenter", dialogue: "日志", gamepad: "手柄",
+  dataEdit: "数据修改", eventCommands: "事件解释器", filters: "画面滤镜", dialogue: "日志", gamepad: "手柄",
   dataSearchSession: "搜索"
 };
 const primaryTools = ["overview", "items", "armors", "weapons", "switches", "variables", "actors",
-  "maps", "commonEvents", "dataEdit", "translation", "mcenter", "gamepad", "dataSearch", "dialogue"];
+  "maps", "commonEvents", "dataEdit", "translation", "gamepad", "dataSearch", "dialogue"];
 const extraTools = [
   ["游玩", ["playBackups", "audio", "filters"]],
   ["角色", ["formation", "classes", "parameters", "skills", "states"]],
@@ -45,7 +45,6 @@ const inventorySections = ["items", "weapons", "armors"];
 const valueSections = [...inventorySections, "variables", "switches", "selfSwitches"];
 let execute;
 let translationTools;
-let mcenterTools;
 let listAudio;
 let findMapEvents;
 let lockPreset;
@@ -62,7 +61,6 @@ let readMToolBackup;
 let exportRawBackup;
 let restoreRawBackup;
 let applyGameDataDraft;
-let mtoolFont;
 let openControls;
 let renderControls;
 let openSaveInspector;
@@ -351,24 +349,9 @@ function overview(data, overviewOpen) {
     command("option", "animationMode", { value: animationMode.value })), "textContent", "应用")));
   const font = input(data.fontScale, "number", 50, 175);
   const fontOffset = input(data.fontOffset, "number", -24, 24);
-  const fontStatus = node("p", "", "detail");
-  fontStatus.setAttribute("role", "status");
-  const readFont = localize(node("button", ""), "textContent", "读取 MTool 字号偏移");
-  readFont.type = "button";
-  readFont.onclick = async () => {
-    readFont.disabled = true;
-    try {
-      const { mtool } = await mtoolFont();
-      if (!mtool) throw new Error(t("游戏目录中没有可读取的 MTool 字号偏移。"));
-      fontOffset.value = mtool.offset;
-      localize(fontStatus, "textContent", "已填入 MTool 的字号偏移。");
-    } catch (failure) { fontStatus.textContent = failure.message; }
-    finally { readFont.disabled = false; }
-  };
   display.append(row(localize(field("", font), "textContent", "文字大小（%）"), localize(button("", () => command("option", "fontScale", { value: font.valueAsNumber })), "textContent", "应用")),
     row(localize(field("", fontOffset), "textContent", "字号偏移"),
-      localize(button("", () => command("option", "fontOffset", { value: fontOffset.valueAsNumber })), "textContent", "应用字号偏移"), readFont, inputSettings),
-    fontStatus);
+      localize(button("", () => command("option", "fontOffset", { value: fontOffset.valueAsNumber })), "textContent", "应用字号偏移"), inputSettings));
   state.append(row(localize(button("", async () => playPreset(await command("play-preset-read"))), "textContent", "保存游玩方案"),
     localize(button("", async () => {
       const { preset } = await playPreset();
@@ -486,11 +469,6 @@ function overview(data, overviewOpen) {
       if (!locks.length) throw new Error(t("当前游戏没有已保存的锁定方案"));
       await command("lock-preset-apply", "", { locks });
     }), "textContent", "恢复锁定方案")));
-  const portableLocks = node("details", "", "setting-group");
-  portableLocks.id = "runtime-mtool-lock-files";
-  portableLocks.open = overviewOpen.locks;
-  portableLocks.append(localize(node("summary", ""), "textContent", "MTool 锁定文件"), mtoolLockPair());
-  state.append(portableLocks);
   battle.append(row(localize(button("", () => command("heal")), "textContent", "恢复队伍"), optionToggle("oneHit", t("一击击倒敌人"))));
   display.append(row(optionToggle("stopShake", t("停止画面震动"))));
   if (!data.battle) {
@@ -585,8 +563,6 @@ function overview(data, overviewOpen) {
         linked.disabled = false;
       }
     };
-    const sourceStatus = node("p", "", "detail");
-    sourceStatus.setAttribute("role", "status");
     const applyAutoSave = async (persist, active = enabled.checked) => {
       const seconds = active ? interval.valueAsNumber : 0;
       const slot = autoSlot.valueAsNumber;
@@ -610,27 +586,13 @@ function overview(data, overviewOpen) {
         error(failure.message);
       } finally { enabled.disabled = false; }
     };
-    const readMTool = localize(node("button", ""), "textContent", "读取 MTool 存档间隔");
-    readMTool.type = "button";
-    readMTool.onclick = async () => {
-      readMTool.disabled = true;
-      try {
-        const { mtool } = await timedAutoSave();
-        if (!mtool) throw new Error(t("游戏目录中没有可读取的 MTool 存档间隔。"));
-        interval.value = mtool.seconds;
-        target.value = "backup";
-        updateTarget();
-        localize(sourceStatus, "textContent", "已填入 MTool 的间隔，目标为备份库。");
-      } catch (failure) { sourceStatus.textContent = failure.message; }
-      finally { readMTool.disabled = false; }
-    };
     autosave.append(localize(field("", enabled), "textContent", "启用自动保存"), localize(field("", interval), "textContent", "自动保存间隔（秒）"),
       localize(button("", () => applyAutoSave(false)), "textContent", "本次应用"), localize(field("", linked), "textContent", "联动保存"));
     const advanced = node("details", "", "tool-overview-extra");
     advanced.id = "tools-autosave-options";
     advanced.open = overviewOpen.autosave;
     advanced.append(localize(node("summary", ""), "textContent", "自动保存设置"), row(localize(field("", target), "textContent", "定时目标"), localize(field("", autoSlot), "textContent", "指定槽位"),
-      localize(button("", () => applyAutoSave(true)), "textContent", "记住定时存档"), readMTool), sourceStatus);
+      localize(button("", () => applyAutoSave(true)), "textContent", "记住定时存档")));
     quickPanel.append(advanced);
     if (data.autoSaveStatus) quickPanel.append(node("p", data.autoSaveStatus, "detail"));
   }
@@ -2288,94 +2250,6 @@ async function renderDataSearch(version) {
   await search(initial);
 }
 
-function downloadLockData(data, filename) {
-  const link = document.createElement("a");
-  const url = URL.createObjectURL(data);
-  link.download = filename;
-  link.href = url;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function mtoolLockPair() {
-  const files = document.createElement("input");
-  files.type = "file";
-  files.accept = ".json,.zip,application/json,application/zip";
-  files.multiple = true;
-  const labels = { variables: t("变量"), switches: t("开关") };
-  function load({ sections, locks }) {
-    const counts = sections.map(section => t("{arg1} 项{arg2}", { arg1: locks.filter(entry => entry.section === section).length, arg2: labels[section] }));
-    if (confirm(t("应用 {arg1}锁定？将替换这些类别中现有的锁定。", { arg1: counts.join("、") }))) {
-      return command("lock-preset-apply", "", { sections, locks });
-    }
-  }
-  return row(localize(field("", files), "textContent", "MTool 变量和开关锁定文件"),
-    localize(button("", async () => {
-      const picked = [...files.files];
-      if (picked.some(file => /\.zip$/i.test(file.name))) {
-        if (picked.length !== 1 || picked[0].size > 2 * mtoolLockLimit + 64 * 1024) throw new Error(t("请选择一份 MTool 锁定 ZIP。"));
-        await load(await lockPreset({ archive: picked[0] }));
-        return;
-      }
-      if (!picked.length || picked.length > 2) throw new Error(t("请选择 varLock.json 或 swLock.json。"));
-      const sections = [];
-      const locks = [];
-      for (const file of picked) {
-        const section = Object.keys(mtoolLockFiles).find(kind => mtoolLockFiles[kind].toLowerCase() === file.name.toLowerCase());
-        if (!section || sections.includes(section) || file.size > mtoolLockLimit) throw new Error(t("请选择 varLock.json 或 swLock.json。"));
-        try { locks.push(...importMToolLocks(await file.text(), section)); }
-        catch { throw new Error(t("无法读取 {arg1}。", { arg1: file.name })); }
-        sections.push(section);
-      }
-      await load({ sections, locks });
-    }), "textContent", "一并导入 MTool 锁定"),
-    localize(button("", async () => load(await lockPreset({ mtool: "pair" }))), "textContent", "读取附带的 MTool 锁定"),
-    localize(button("", async () => {
-      const { locks } = await command("lock-preset-read");
-      const portable = locks.filter(lock => Object.hasOwn(mtoolLockFiles, lock.section));
-      downloadLockData(await lockPreset({ exportArchive: portable }), "MTool-locks.zip");
-    }), "textContent", "导出 MTool 锁定 ZIP"));
-}
-
-function lockFiles(kind) {
-  const file = document.createElement("input");
-  file.type = "file";
-  file.accept = ".json,application/json";
-  file.hidden = true;
-  const name = mtoolLockFiles[kind];
-  file.setAttribute("aria-label", name);
-  const load = locks => {
-    if (confirm(t("应用 {arg1} 项 MTool 锁定？此类现有锁定将被替换。", { arg1: locks.length }))) {
-      return command("lock-preset-apply", kind, { locks });
-    }
-  };
-  file.onchange = async () => {
-    const picked = file.files[0];
-    file.value = "";
-    if (!picked) return;
-    const version = generation;
-    try {
-      if (picked.size > mtoolLockLimit) throw new Error("mtool-lock-format");
-      const locks = importMToolLocks(await picked.text(), kind);
-      if (generation !== version || !dialog.open) return;
-      error();
-      await load(locks);
-      if (generation === version) await refresh();
-    } catch (failure) {
-      if (generation === version) error(failure.message === "mtool-lock-format" ? t("无法读取此类型的 MTool 锁定文件。") : failure.message);
-    }
-  };
-  const save = localize(button("", async () => {
-    const { locks } = await command("lock-preset-read");
-    downloadLockData(new Blob([exportMToolLocks(locks, kind)], { type: "application/json" }), name);
-    return { keepOpen: true };
-  }), "textContent", "保存锁定状态");
-  const read = localize(node("button", ""), "textContent", "读取锁定状态");
-  read.type = "button";
-  read.onclick = () => file.click();
-  return [save, read, localize(button("", async () => load((await lockPreset({ mtool: kind })).locks)), "textContent", "读取游戏附带的锁定文件"), file];
-}
-
 function jsonHighlighted(text) {
   const fragment = document.createDocumentFragment();
   const pattern = /"(?:\\[\s\S]|[^"\\])*"(\s*:)?|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b/g;
@@ -2725,7 +2599,7 @@ async function refresh() {
   const kind = selectedTool;
   content.dataset.section = kind;
   searchWrap.hidden = ["overview", "actors", "maps", "mapEx", "translation", "interpreter", "worldEvents", "eventCommands",
-    "console", "playBackups", "dataSearch", "dataSearchSession", "dataEdit", "filters", "mcenter", "dialogue", "gamepad"].includes(kind);
+    "console", "playBackups", "dataSearch", "dataSearchSession", "dataEdit", "filters", "dialogue", "gamepad"].includes(kind);
   if (searchWrap.hidden) updateToolbar();
   try {
     if (pendingValueWrites.size) await Promise.allSettled(pendingValueWrites);
@@ -2789,11 +2663,6 @@ async function refresh() {
     }
     if (kind === "console") return await renderConsole(version);
     if (kind === "playBackups") return await renderPlayBackups(version);
-    if (kind === "mcenter") {
-      content.replaceChildren();
-      mcenterTools(content, error, execute);
-      return;
-    }
     if (kind === "dialogue") {
       renderDialogueLog(version);
       return;
@@ -2858,8 +2727,7 @@ async function refresh() {
     if (version !== generation) return;
     const overviewOpen = {
       extra: get("tools-overview-extra")?.open === true,
-      autosave: get("tools-autosave-options")?.open === true,
-      locks: get("runtime-mtool-lock-files")?.open === true
+      autosave: get("tools-autosave-options")?.open === true
     };
     content.replaceChildren();
     if (kind === "audio") {
@@ -2927,7 +2795,6 @@ async function refresh() {
     const isMap = kind === "maps" || kind === "mapEx";
     const result = await command("list", isMap ? "maps" : kind, { query: isMap ? "" : search.value, actor: actorId, ownedOnly, all: true });
     if (version !== generation) return;
-    if (Object.hasOwn(mtoolLockFiles, kind)) pageActions.push(...lockFiles(kind));
     if (isMap && result.rows.length) {
       const picker = document.createElement("select");
       localize(picker, "aria-label", "地图");
@@ -2974,6 +2841,16 @@ async function refresh() {
   } catch (failure) {
     if (version === generation) error(failure.message);
   }
+}
+
+function downloadDialogueLog(rows) {
+  const data = new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(data);
+  const link = document.createElement("a");
+  link.download = "translation-issues.json";
+  link.href = url;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function renderDialogueLog(version) {
@@ -3033,7 +2910,7 @@ function renderDialogueLog(version) {
   const exportIssues = localize(button("", () => {
     const rows = latest.filter(entry => flagged.has(entry.text));
     if (!rows.length) throw new Error(t("请先标记有误的对白。"));
-    downloadLockData(new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" }), "translation-issues.json");
+    downloadDialogueLog(rows);
     return { keepOpen: true };
   }), "textContent", "导出标记");
   updateToolbar([localize(field("", auto), "textContent", "自动滚动"), localize(field("", analysis), "textContent", "翻译来源"), exportIssues, clear]);
@@ -3057,18 +2934,16 @@ export function backupTitle(record) {
 }
 
 export function openRuntimeTools(operation, renderTranslations, audioTracks, mapEvents, savedLocks, savedPlayOptions, savedAutoSave,
-    readMToolFont, { backup, exportRaw, restoreRaw, applyGameData, linked, linkedEnabled, listBackups, readBackup,
-      listMToolBackups: findMTool, selectMToolFolder: pickMTool, readMToolBackup: readMTool, renderCenter, configureControls,
+    { backup, exportRaw, restoreRaw, applyGameData, linked, linkedEnabled, listBackups, readBackup,
+      listMToolBackups: findMTool, selectMToolFolder: pickMTool, readMToolBackup: readMTool, configureControls,
       renderControls: mountControls, inspectSaves }) {
   execute = operation;
   translationTools = renderTranslations;
-  mcenterTools = renderCenter;
   listAudio = audioTracks;
   findMapEvents = mapEvents;
   lockPreset = savedLocks;
   playPreset = savedPlayOptions;
   timedAutoSave = savedAutoSave;
-  mtoolFont = readMToolFont;
   openControls = configureControls;
   renderControls = mountControls;
   openSaveInspector = inspectSaves;

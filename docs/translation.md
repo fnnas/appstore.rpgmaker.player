@@ -18,7 +18,7 @@
 <summary>支持的插件和旧翻译文件</summary>
 
 - `JtJsonTranslationManager` 配置的游戏内 JSON 可以预读。`JtJsonTranslationManager` 或 `MToolTranslator` 生效时，本次游玩的游戏库翻译暂停。
-- **沿用 MTool 词表** 可以从游戏目录的 `lastLoadedTrsFile` 或 `lastloadedtrsfile` 找回词表。记录必须指向游戏目录里的可读 JSON。 [导出兼容文件](mtool.md#词表与规则文件)
+- **沿用 MTool 词表** 可以从游戏目录的 `lastLoadedTrsFile` 或 `lastloadedtrsfile` 找回词表。记录必须指向游戏目录里的可读 JSON。 [导出 MTool 兼容词表](mtool.md#翻译词表)
 
 </details>
 
@@ -63,7 +63,7 @@
 
 **运行时翻译修正** 按游戏保存规则。词表或即时翻译生成译文之后，应用会按顺序执行规则并保留 RPG Maker 控制码。原文条件和译文匹配支持 RE2 正则，替换内容支持 `$1` 等捕获组引用。
 
-可以从翻译记录创建草稿，也可以输入一段原文和译文试算。试算结果包含每条规则的修改前后和未命中原因，可复制。选择纳入合集里的修正时，还会显示规则来源。 [CSV 互通](mtool.md#词表与规则文件)
+可以从翻译记录创建草稿，也可以输入一段原文和译文试算。试算结果包含每条规则的修改前后和未命中原因，可复制。规则可用 UTF-8 CSV 导入和导出。三列依次填写原文条件、要替换的译文和替换文字。导入后点击保存才会应用。
 
 ## 自动翻译和缓存
 

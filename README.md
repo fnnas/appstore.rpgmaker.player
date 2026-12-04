@@ -16,9 +16,9 @@
 - 调整游戏速度、设置手柄、查地图和事件。 [游戏工具](docs/tools.md)
 - 导入已有进度、备份存档、找回指定槽位。 [存档与备份](docs/saves.md)
 - 加载翻译文件、修订译名、使用自动翻译。 [翻译](docs/translation.md)
-- 导入旧游戏库、复用备份、使用合集和兼容脚本。 [MTool 资料互通](docs/mtool.md)
+- 导入、导出 MTool 词表和存档备份。 [MTool 资料互通](docs/mtool.md)
 
 ## 开发
 
 - 从源码打包、运行测试和维护界面文案。 [构建与测试](docs/development.md)
-- 查看哪些 MTool 文件与脚本已经过验证。 [兼容性验证记录](docs/mtool-compatibility.md)
+- 查看已验证的 MTool 词表和存档格式。 [兼容性验证记录](docs/mtool-compatibility.md)

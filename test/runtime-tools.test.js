@@ -11,13 +11,11 @@ import { createMapRoutePlanner } from "../app/map-route.js";
 import { createGalleryControls } from "../app/gallery.js";
 import { createGameDataSearch } from "../app/game-data-search.js";
 import { createGamepadMapping } from "../app/public/gamepad-mapping.js";
-import { maxMCenterRules } from "../app/mcenter.js";
-import { createLockVariableTools, lockPresetFits } from "../app/public/mtool-locks.js";
-import { createMCenterTextFilters } from "../app/mcenter-text.js";
+import { createLockVariableTools, lockPresetFits } from "../app/public/game-locks.js";
 import { translateProtected } from "../app/public/translation-protection.js";
 
 const source = await readFile(new URL("../app/public/runtime-tools.js", import.meta.url), "utf8");
-const embedded = `const maxMCenterRules = ${maxMCenterRules};\n${createDialogueTextTools.toString()}\n${createMapImageTools.toString()}\n${createMapRoutePlanner.toString()}\n${createGalleryControls.toString()}\n${createGameDataSearch.toString()}\n${createGamepadMapping.toString()}\n${createLockVariableTools.toString()}\n${lockPresetFits.toString()}\n${createPlayPresetValidator.toString()}\n${createTranslationRules.toString()}\n${createTranslationCorrections.toString()}\n${source}\ncreateRuntimeTools`;
+const embedded = `${createDialogueTextTools.toString()}\n${createMapImageTools.toString()}\n${createMapRoutePlanner.toString()}\n${createGalleryControls.toString()}\n${createGameDataSearch.toString()}\n${createGamepadMapping.toString()}\n${createLockVariableTools.toString()}\n${lockPresetFits.toString()}\n${createPlayPresetValidator.toString()}\n${createTranslationRules.toString()}\n${createTranslationCorrections.toString()}\n${source}\ncreateRuntimeTools`;
 
 test("restores a full native variable and switch preset without exceeding either category limit", async () => {
   const values = () => {
@@ -1048,22 +1046,6 @@ test("protects RPG Maker control codes on the way to the provider and rejects da
   const broken = await translateProtected([texts[0]], async batch => batch.map(text => text.replace(/\uE0000\uE001/, "")));
   expect(broken).toEqual([null]);
 });
-test("runs approved MTool extraction hooks for both collector and batch processing", async () => {
-  const filters = createMCenterTextFilters();
-  await filters.install("collector", `const collect = tEnv.Impl.Translate.instance.getStrings;
-    tEnv.Impl.Translate.instance.getStrings = async function () {
-      return (await collect()).map(text => text.replaceAll("#", ""));
-    };`);
-  await filters.install("split", `const original = tEnv.procTrsStrings;
-    tEnv.procTrsStrings = function (values) { return original(values).flatMap(value => value.split("|")); };`);
-  expect(await filters.apply(["#first\nsecond|third"])).toEqual(["first\nsecond", "third"]);
-  filters.retain(["split"]);
-  expect(await filters.apply(["#first|third"])).toEqual(["#first", "third"]);
-  await filters.install("bad", `tEnv.procTrsStrings = function () { return [null]; };`);
-  await expect(filters.apply(["#first|third"])).rejects.toThrow("无效的词条");
-  expect(filters.size).toBe(1);
-});
-
 test("the fivefold preset advances five updates and persists the matching boost", async () => {
   let updates = 0;
   const engine = { SceneManager: { updateScene() { updates++; } } };
@@ -1077,7 +1059,7 @@ test("the fivefold preset advances five updates and persists the matching boost"
   expect(preset).toMatchObject({ speed: 5, boostSpeed: 5, boostKey: "Control" });
 });
 
-test("applies the MTool font offset after scaling and clears it when loading an older preset", async () => {
+test("applies the font offset after scaling and clears it when loading an older preset", async () => {
   class Window {
     constructor() { this.contents = {}; }
     resetFontSettings() { this.contents.fontSize = 28; }

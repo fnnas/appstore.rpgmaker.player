@@ -106,9 +106,8 @@ export function createTranslationRules(compileRegex) {
   return { apply, validate, mapVisible };
 }
 
-export function createTranslationCorrections(dialogue, engine, settings, centerLimit) {
+export function createTranslationCorrections(dialogue, engine, settings) {
   const local = engine.validate(settings?.rules) || [];
-  const center = engine.validate(settings?.mcenterRules, centerLimit) || [];
   const terms = settings?.terms || [];
   const names = new Map(terms.map(({ original, replacement }) => [original, replacement]));
   const hasAliases = terms.some(term => term.aliases?.length);
@@ -145,7 +144,6 @@ export function createTranslationCorrections(dialogue, engine, settings, centerL
       if (replacement !== undefined) return prefix + replacement + suffix;
     },
     apply(original, translated, withTerms = true) {
-      if (center.length) translated = engine.apply(center, original, translated);
       if (local.length) translated = engine.apply(local, original, translated);
       if (withTerms) translated = hasAliases ? applyNames(original, translated) : engine.apply(legacy, original, translated);
       return translated;

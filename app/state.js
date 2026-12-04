@@ -7,12 +7,11 @@ import { RE2JS } from "re2js";
 import { AppError } from "./files.js";
 import { autoSavePolicy } from "./autosave.js";
 import { isProgressSlot, isSaveSlot, maxProgressSlot } from "./save-slots.js";
-import { fontFamilyName } from "./mtool-preferences.js";
+import { fontFamilyName } from "./font-family.js";
 import { coverLimit, coverType } from "./cover.js";
 import { isMvSave, readMvSave } from "./mv-save.js";
 import { nativeProgressInfo, nativeSaveExtension, nativeSaveTitle, readNativeSaveJson } from "./native-saves.js";
-import { maxMCenterBundles, mcenterCatalogId, resolveMCenterLibrary, selectMCenter, selectMCenterScripts } from "./mcenter.js";
-import { libraryHistory } from "./mtool-library.js";
+import { libraryHistory } from "./library-history.js";
 import { createPlayPresetValidator } from "./play-preset.js";
 import { replaceTranslationText, selectedTranslationEdits, translationEntries, translationSourceKey, translationTextLimit,
   uploadedTranslationKey } from "./translation-file.js";
@@ -20,7 +19,7 @@ import { translationProfile, useTranslationCache } from "./translation-cache.js"
 import { normalizeTerms } from "./translation-terms.js";
 import { createTranslationRules } from "./translation-rules.js";
 import { maxTouchProfiles, normalizeTouchLayout } from "./public/touch-layout.js";
-import { copyLockVariable, lockPresetFits } from "./public/mtool-locks.js";
+import { copyLockVariable, lockPresetFits } from "./public/game-locks.js";
 
 export const MAX_SLOT = 2 * 1024 * 1024;
 export const MAX_SAVE = 24 * 1024 * 1024;
@@ -407,8 +406,6 @@ export function createStore(root) {
     return Array.isArray(saved) ? { revision: 0, activeId: null, controls: saved, profiles: [] } : saved;
   }
   const activeControls = settings => settings.profiles.find(profile => profile.id === settings.activeId)?.controls ?? settings.controls;
-  const mcenterKeymapFile = file => path.join(path.dirname(file), "mcenter-keybinds.json");
-  const mcenterQuickSaveFile = file => path.join(path.dirname(file), "mcenter-quick-save.json");
   const touchLayoutFile = file => path.join(path.dirname(file), "touch-layout.json");
   async function readTouchProfiles(file) {
     const saved = await readJson(touchLayoutFile(file), null);
@@ -428,22 +425,6 @@ export function createStore(root) {
   const translationRulesFile = file => path.join(path.dirname(file), "translation-rules.json");
   const translationProfileFile = file => path.join(path.dirname(file), "translation-profile.json");
   const translationTermsFile = file => path.join(path.dirname(file), "translation-terms.json");
-  const mcenterFile = file => path.join(path.dirname(file), "mcenter.json");
-  const mcenterSettingsFile = file => path.join(path.dirname(file), "mcenter-settings.json");
-  async function useMCenter(uid, game, scope, task, create = true) {
-    if (scope === "shared") {
-      const engine = game.engine === "MZ" ? "mz" : "mv";
-      const target = path.join(user(uid), `mcenter-${engine}.json`);
-      return serialized(target, () => task(target));
-    }
-    return useSave(uid, game, file => task(file ? mcenterFile(file) : null), create);
-  }
-  async function readMCenterLibrary(target) {
-    const saved = target ? await readJson(target, null) : null;
-    if (!saved) return [];
-    return Array.isArray(saved) ? saved : [saved];
-  }
-
   async function createBackup(file, snapshot, label, context) {
     if ((await backupNames(file)).filter(id => manualBackupPattern.test(id)).length >= 25) {
       throw new AppError("backup-full", 409);
@@ -566,29 +547,6 @@ export function createStore(root) {
         return game;
       });
     },
-    async importLibraryMetadata(uid, selections) {
-      const prepared = selections.map(selection => ({ id: selection.id, game: selection.game, ...libraryMetadata(selection) }));
-      const file = library(uid);
-      return serialized(file, async () => {
-        const entries = await readJson(file, {});
-        let added = 0;
-        for (const item of prepared) {
-          if (!entries[item.id]) {
-            if (!item.game) throw new AppError("game", 404);
-            entries[item.id] = item.game;
-            added++;
-          }
-          const target = entries[item.id];
-          if (item.displayTitle) target.displayTitle = item.displayTitle;
-          if (item.tags.length) target.tags = [...new Map([...(target.tags || []), ...item.tags]
-            .map(tag => [tag.toLowerCase(), tag])).values()].slice(0, 12);
-          if (item.comment && !target.comment) target.comment = item.comment;
-          mergeLibraryHistory(target, item);
-        }
-        await writeJson(file, entries);
-        return { added, updated: prepared.length - added };
-      });
-    },
     read: (uid, game) => useSave(uid, game, file => readJson(file, empty())),
     mtoolBackupDirectory: (uid, game) => useSave(uid, game, file =>
       file ? readJson(mtoolBackupDirectoryFile(file), null) : null, false),
@@ -684,66 +642,6 @@ export function createStore(root) {
       });
     },
     translationRules: (uid, game) => useSave(uid, game, file => readJson(translationRulesFile(file), [])),
-    mcenter: (uid, game, scope = "game") => useMCenter(uid, game, scope, readMCenterLibrary, false),
-    mcenterGameEnabled: (uid, game) => useSave(uid, game, async file => {
-      return !file || (await readJson(mcenterSettingsFile(file), {})).gameBundle !== false;
-    }, false),
-    setMCenterGameEnabled(uid, game, enabled) {
-      if (typeof enabled !== "boolean") throw new AppError("mcenter-selection");
-      return useSave(uid, game, async file => {
-        await writeJson(mcenterSettingsFile(file), { gameBundle: enabled });
-      });
-    },
-    installMCenter(uid, game, bundle, selected, scripts = [], replacing, sourceVersion, scope = "game") {
-      selectMCenter(bundle, selected);
-      selectMCenterScripts(bundle, scripts);
-      return useMCenter(uid, game, scope, async target => {
-        const current = await readMCenterLibrary(target);
-        if (sourceVersion !== undefined && !current.some(entry => entry.bundle.id === sourceVersion &&
-          ((bundle.sourceKind === "game" && entry.bundle.sourceKind === "game") ||
-            (mcenterCatalogId(entry.bundle) && mcenterCatalogId(entry.bundle) === mcenterCatalogId(bundle))))) {
-          throw new AppError("mcenter-changed", 409);
-        }
-        if (replacing && !current.some(entry => entry.bundle.id === replacing && entry.bundle.local &&
-            entry.bundle.root === bundle.root)) throw new AppError("mcenter-changed", 409);
-        if (replacing) {
-          const previous = current.find(entry => entry.bundle.id === replacing);
-          const enabled = new Set(bundle.objects.filter(object => object.scriptStatus === "game").map(object => object.id));
-          scripts = (previous.scripts || []).filter(id => enabled.has(id));
-          selected = previous.selected.filter(id => bundle.objects.some(object => object.id === id));
-        }
-        const records = current.filter(entry => entry.bundle.id !== bundle.id &&
-          !(bundle.sourceKind === "game" && entry.bundle.sourceKind === "game") &&
-          !(bundle.root && bundle.root === entry.bundle.root));
-        records.push({ bundle, selected, scripts });
-        if (records.length > maxMCenterBundles) throw new AppError("mcenter-library-size", 413);
-        resolveMCenterLibrary(records);
-        await writeJson(target, records);
-        return records;
-      });
-    },
-    updateMCenter(uid, game, expected, selected, scripts, scope = "game") {
-      return useMCenter(uid, game, scope, async target => {
-        const records = await readMCenterLibrary(target);
-        const index = records.findIndex(entry => entry.bundle.id === expected);
-        if (index < 0) throw new AppError("mcenter-changed", 409);
-        if (selected === null) {
-          records.splice(index, 1);
-        } else {
-          const current = records[index];
-          selectMCenter(current.bundle, selected);
-          if (scripts !== undefined) {
-            selectMCenterScripts(current.bundle, scripts);
-            current.scripts = scripts;
-          }
-          current.selected = selected;
-        }
-        resolveMCenterLibrary(records);
-        if (records.length) await writeJson(target, records);
-        else await unlink(target);
-        return records;
-      });
-    },
     setTranslationRules(uid, game, rules) {
       const normalized = validateTranslationRules(rules);
       if (!normalized) throw new AppError("translation-rules");
@@ -895,15 +793,6 @@ export function createStore(root) {
       settings.revision++;
       await writeJson(controlsFile(file), settings);
       return settings;
-    }),
-    mcenterKeymap: (uid, game) => useSave(uid, game, file => file ? readJson(mcenterKeymapFile(file), null) : null, false),
-    setMCenterKeymap: (uid, game, data) => useSave(uid, game, async file => {
-      await writeJson(mcenterKeymapFile(file), data);
-    }),
-    mcenterQuickSave: (uid, game) => useSave(uid, game, file => file ? readJson(mcenterQuickSaveFile(file), {}) : {}, false),
-    setMCenterQuickSave: (uid, game, changes) => useSave(uid, game, async file => {
-      const data = await readJson(mcenterQuickSaveFile(file), {});
-      await writeJson(mcenterQuickSaveFile(file), { ...data, ...changes });
     }),
     font: (uid, game) => useSave(uid, game, file => readJson(fontFile(file), null)),
     fontFamily: (uid, game) => useSave(uid, game, async file =>

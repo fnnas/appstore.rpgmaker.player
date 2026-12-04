@@ -7,10 +7,7 @@ import LZString from "lz-string";
 import { RE2JS } from "re2js";
 import { createHandler, PREFIX } from "../app/server.js";
 import { createListener } from "../app/listener.js";
-import { createMCenterCatalog } from "../app/mcenter-catalog.js";
-import { mcenterQuickSavePreference, parseMCenter, selectMCenter } from "../app/mcenter.js";
 import { nativeSaveArchive, saveArchive, saveZipEntries } from "../app/native-saves.js";
-import { exportMToolLocks, importMToolLocks } from "../app/public/mtool-locks.js";
 import { createTranslationRules } from "../app/translation-rules.js";
 import { createStore } from "../app/state.js";
 import { createTranslator } from "../app/translator.js";
@@ -20,8 +17,8 @@ let games;
 let state;
 let userGrants;
 let denied;
+let checkedPaths;
 let request;
-let catalogOverride;
 
 beforeEach(async () => {
   root = await realpath(await mkdtemp(path.join(os.tmpdir(), "rpgmaker-test-")));
@@ -30,75 +27,21 @@ beforeEach(async () => {
   await mkdir(games);
   userGrants = {};
   denied = new Set();
-  const api = async (method, { uid, path: paths }) => method === "getUserAccessibleFolders"
-    ? { paths: userGrants[uid] || [] }
-    : paths.map(file => ({ path: file, readable: !denied.has(file) }));
-  catalogOverride = null;
-  const catalog = createMCenterCatalog();
-  const handle = createHandler({ api, games, state, catalog: {
-    search: (...args) => (catalogOverride || catalog).search(...args),
-    download: (...args) => (catalogOverride || catalog).download(...args)
-  } });
+  checkedPaths = new Set();
+  const api = async (method, { uid, path: paths }) => {
+    if (method === "getUserAccessibleFolders") return { paths: userGrants[uid] || [] };
+    return paths.map(file => {
+      checkedPaths.add(file);
+      return { path: file, readable: !denied.has(file) };
+    });
+  };
+  const handle = createHandler({ api, games, state });
   request = (route, body, uid = 1000, extra = {}) => handle(new Request(`http://localhost${PREFIX}/api/${route}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "x-trim-userid": String(uid), "content-type": "application/json", ...extra },
     body: body === undefined || ["application/zip", "application/octet-stream"].includes(extra["content-type"]) ||
       extra["content-type"]?.startsWith("multipart/form-data;") ? body : JSON.stringify(body)
   }));
-});
-
-test("exchanges the original MTool variable and switch lock files", async () => {
-  const base = path.join(games, "Native MTool locks");
-  await sample(base, "MV");
-  const fixture = name => readFile(new URL(`./fixtures/mtool-locks/${name}`, import.meta.url), "utf8");
-  const [variable, switches, structured] = await Promise.all([
-    fixture("numeric-varLock.json"), fixture("swLock.json"), fixture("structured-varLock.json")
-  ]);
-  const variableFile = await put(base, "varLock.json", variable);
-  const switchFile = await put(base, "swLock.json", switches);
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}/lock-preset`;
-  const fromGame = section => request(`${route}?mtool=${section}`);
-  expect(await (await fromGame("variables")).json()).toEqual({ locks: [{ section: "variables", id: 1, value: 0 }] });
-  expect(await (await fromGame("switches")).json()).toEqual({ locks: [{ section: "switches", id: 1, value: true }] });
-  expect(await (await fromGame("pair")).json()).toEqual({
-    sections: ["variables", "switches"],
-    locks: [{ section: "variables", id: 1, value: 0 }, { section: "switches", id: 1, value: true }]
-  });
-  await writeFile(switchFile, "[");
-  expect((await fromGame("pair")).status).toBe(400);
-  await writeFile(switchFile, "[]");
-  expect(await (await fromGame("pair")).json()).toEqual({
-    sections: ["variables", "switches"], locks: [{ section: "variables", id: 1, value: 0 }]
-  });
-  await writeFile(switchFile, switches);
-  expect(JSON.parse(exportMToolLocks(importMToolLocks(variable, "variables"), "variables"))).toEqual(JSON.parse(variable));
-  expect(JSON.parse(exportMToolLocks(importMToolLocks(switches, "switches"), "switches"))).toEqual(JSON.parse(switches));
-  const object = JSON.parse(structured);
-  expect(JSON.parse(exportMToolLocks(importMToolLocks(structured, "variables"), "variables"))).toEqual(object);
-  const archive = `${route}?mtool=archive`;
-  const portable = [...importMToolLocks(structured, "variables"), ...importMToolLocks(switches, "switches")];
-  const downloaded = await request(archive, { locks: portable });
-  expect(downloaded.headers.get("content-disposition")).toBe('attachment; filename="MTool-locks.zip"');
-  const zip = Buffer.from(await downloaded.arrayBuffer());
-  expect([...saveZipEntries(zip, () => 256 * 1024)].map(({ relative, contents }) => [relative, JSON.parse(contents)])).toEqual([
-    ["varLock.json", object], ["swLock.json", JSON.parse(switches)]
-  ]);
-  const readZip = bytes => request(archive, bytes, undefined, { "content-type": "application/zip" });
-  expect(await (await readZip(zip)).json()).toEqual({ sections: ["variables", "switches"], locks: portable });
-  expect(await (await readZip(saveArchive([["game/swLock.json", Buffer.from("[]")]]))).json())
-    .toEqual({ sections: ["switches"], locks: [] });
-  expect((await readZip(saveArchive([["mv/varLock.json", Buffer.from(variable)], ["mz/swLock.json", Buffer.from(switches)]]))).status).toBe(400);
-  expect((await readZip(saveArchive([["varLock.json", Buffer.from(variable)], ["swLock.json", Buffer.from("[")]]))).status).toBe(400);
-  expect((await request(archive, { locks: [{ section: "gold", value: 10 }] })).status).toBe(400);
-  expect(() => importMToolLocks('[{"id":1,"lockVal":{"__proto__":{"charge":1}}}]', "variables")).toThrow("mtool-lock-format");
-  expect(() => importMToolLocks(variable, "switches")).toThrow("mtool-lock-format");
-  denied.add(variableFile);
-  expect((await fromGame("variables")).status).toBe(404);
-  expect(await (await fromGame("pair")).json()).toEqual({
-    sections: ["switches"], locks: [{ section: "switches", id: 1, value: true }]
-  });
-  expect(await (await request(route)).json()).toEqual({ locks: [] });
 });
 
 afterEach(async () => {
@@ -122,6 +65,35 @@ async function sample(base, engine, html = "index.html") {
   await put(web, "data/System.json", JSON.stringify({ gameTitle: `测试 ${engine}` }));
   return entry;
 }
+
+test("ignores bundled collections and has no collection or library-interchange endpoints", async () => {
+  for (const engine of ["MV", "MZ"]) {
+    const base = path.join(games, engine);
+    await sample(base, engine);
+    const bundle = await put(base, "CollData.json", JSON.stringify({
+      17: { type: "trs", data: [["", "原译", "合集译文"]] },
+      18: { type: "script", data: "//@Evalv8 @AutoLoad\nwindow.fixtureCollectionLoaded = true;" }
+    }));
+    const { game } = await (await request("add", { path: base })).json();
+    const route = `game/${game.id}`;
+    expect((await request(`${route}/translation-source`, {
+      kind: "upload", name: "translations.json", entries: [["Original", "原译"]]
+    })).status).toBe(200);
+    expect((await request(`${route}/backups`, { action: "linked-policy", linked: true })).status).toBe(200);
+    const session = await (await request(`${route}/session`, {})).json();
+    expect(session.linkedBackup).toBe(true);
+    expect(session.mcenterScripts).toBeUndefined();
+    expect(session.translations.mcenterRules).toBeUndefined();
+    expect(session.translations.mcenterFilterIds).toBeUndefined();
+    const applied = await (await request(`${route}/translations?export=applied`)).json();
+    expect(applied.entries).toEqual([["Original", "原译"]]);
+    expect(checkedPaths.has(bundle)).toBe(false);
+    expect((await request(`${route}/mcenter`)).status).toBe(404);
+    expect((await request(`${route}/mcenter`, { action: "inspect", source: { kind: "game" } })).status).toBe(404);
+    expect((await request(`${route}/mtool-library`)).status).toBe(404);
+  }
+  expect((await request("mtool-library", { kind: "folder", path: games })).status).toBe(404);
+});
 
 function storedZip(entries) {
   let offset = 0;
@@ -156,55 +128,25 @@ function storedZip(entries) {
   return Buffer.concat([...contents, listing, end]);
 }
 
-test("traces active MCenter and draft rules in runtime order without rewriting the rule file", async () => {
+test("traces local draft rules in runtime order without rewriting the rule file", async () => {
   const base = path.join(games, "Rules trace");
   await sample(base, "MV");
-  await put(base, "CollData.json", JSON.stringify({ 241: { type: "trs", name: "自带用语", data: [["", "草稿", "社区译文"]] } }));
   const { game } = await (await request("add", { path: base })).json();
   const route = `game/${game.id}/translation-rules`;
   const rules = [
-    { original: "Other", find: "社区译文", replacement: "其他" },
+    { original: "Other", find: "草稿", replacement: "其他" },
     { original: "", find: "C[1]", replacement: "C[2]" },
-    { original: "", find: "社区译文", replacement: "最终译文" }
+    { original: "", find: "草稿", replacement: "最终译文" }
   ];
   const preview = await (await request(route, {
-    preview: true, trace: true, includeMCenter: true, original: "Text", translated: "\\C[1]草稿", rules
+    preview: true, trace: true, original: "Text", translated: "\\C[1]草稿", rules
   })).json();
   expect(preview.translated).toBe("\\C[1]最终译文");
   expect(preview.steps.map(step => [step.stage, step.status])).toEqual([
-    ["mcenter", "applied"], ["local", "original-mismatch"], ["local", "translation-mismatch"], ["local", "applied"]
+    ["local", "original-mismatch"], ["local", "translation-mismatch"], ["local", "applied"]
   ]);
-  expect(preview.steps[0].source).toEqual({
-    scope: "bundled", bundleName: "CollData.json", collectionId: "241", collectionName: "自带用语", index: 1
-  });
-  expect(preview.steps.at(-1)).toMatchObject({ index: 3, before: "\\C[1]社区译文", after: "\\C[1]最终译文" });
+  expect(preview.steps.at(-1)).toMatchObject({ index: 3, before: "\\C[1]草稿", after: "\\C[1]最终译文" });
   expect((await (await request(`game/${game.id}/translations`)).json()).rules).toEqual([]);
-});
-
-test("identifies the winning MCenter source after collection overrides and rule sorting", async () => {
-  const base = path.join(games, "Trace origin");
-  await sample(base, "MZ");
-  await put(base, "CollData.json", JSON.stringify({ 241: { type: "trs", name: "自带", data: [["", "旧", "自带"]] } }));
-  const { game } = await (await request("add", { path: base })).json();
-  const baseRoute = `game/${game.id}`;
-  const install = async (scope, name, fix) => {
-    const source = { kind: "upload", name, text: JSON.stringify({ [fix.id]: { type: "trs", ...fix } }) };
-    const { bundle } = await (await request(`${baseRoute}/mcenter`, { action: "inspect", source, scope })).json();
-    expect((await request(`${baseRoute}/mcenter`, {
-      action: "install", scope, source, expected: bundle.id, selected: [String(fix.id)]
-    })).status).toBe(200);
-  };
-  await install("shared", "共享.json", { id: 241, name: "共享用语", data: [["", "旧", "共享修订版"], ["", "后", "短"]] });
-  await install("game", "单游戏.json", { id: 242, name: "单游戏用语", data: [["", "新", "另一个新译文"]] });
-  const response = await (await request(`${baseRoute}/translation-rules`, {
-    preview: true, trace: true, includeMCenter: true, original: "Original", translated: "旧新后", rules: []
-  })).json();
-  expect(response.translated).toBe("共享修订版另一个新译文短");
-  expect(response.steps.map(({ source, status }) => [source, status])).toEqual([
-    [{ scope: "game", bundleName: "单游戏.json", collectionId: "242", collectionName: "单游戏用语", index: 1 }, "applied"],
-    [{ scope: "shared", bundleName: "共享.json", collectionId: "241", collectionName: "共享用语", index: 1 }, "applied"],
-    [{ scope: "shared", bundleName: "共享.json", collectionId: "241", collectionName: "共享用语", index: 2 }, "applied"]
-  ]);
 });
 
 test("scans the app directory and deduplicates custom package entry, renamed exe and picker", async () => {
@@ -1524,12 +1466,10 @@ test("exports a portable dictionary with applied term and translation correction
   const { sourceId } = await (await request(`${route}/translation-source`, { kind: "upload", name: "ManualTransFile.json", entries })).json();
   const terms = [{ original: "フェリス", previous: "暂定名", aliases: ["菲利斯"], replacement: "菲莉丝" }];
   expect((await request(`${route}/translation-terms`, { sourceId, terms })).status).toBe(200);
-  await request(`${route}/translation-rules`, { rules: [{ original: dialogue, find: "中间译", replacement: "暂定名" }] });
-  const source = { kind: "upload", name: "CollData.json", text: JSON.stringify({
-    1: { type: "trs", data: [[dialogue, "原译", "中间译"], ["", "未訳", "错误覆盖"]] }
-  }) };
-  const { bundle } = await (await request(`${route}/mcenter`, { action: "inspect", source })).json();
-  expect((await request(`${route}/mcenter`, { action: "install", source, expected: bundle.id, selected: ["1"], scripts: [] })).status).toBe(200);
+  await request(`${route}/translation-rules`, { rules: [
+    { original: dialogue, find: "原译", replacement: "暂定名" },
+    { original: "", find: "未訳", replacement: "错误覆盖" }
+  ] });
   const getExport = format => request(`${route}/translations?export=${format}`).then(response => response.json());
   expect(await getExport("applied")).toEqual({
     metadata: [metadata],
@@ -1631,756 +1571,36 @@ test("selects the lowercase MTool pointer used by some game bundles", async () =
   expect((await response.json()).source.path).toBe(dictionary);
 });
 
-test("previews MTool library records and serves only authorized companion covers", async () => {
-  const base = path.join(games, "Game moved from Windows");
-  await sample(base, "MV");
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}/mtool-library`;
-  const key = "c51a294cd7161c7dd070acac69fd18fe";
-  const otherKey = "00000000000000000000000000000001";
-  const id = `0-${key}.gljson`;
-  const sampleRecord = {
-    injectAtOEP: true, constArgs: { gameExe: "C:\\old\\Game.exe", dllPath: "ignored" },
-    libConf: { path: "D:\\games\\Game moved from Windows\\Game.exe", title: "原名", titleTrs: "译名",
-      titleUser: "显示名", tags: ["RPG", "rpg", "收藏"], comment: "原版备注\r\n第二行",
-      added: 1700000000000, lastLaunchInLib: 1700003600000, pic: `../gameLib/${key}_pic` }
-  };
-  const recordPath = await put(base, `Tool/gameLib/${key}.gljson`, JSON.stringify(sampleRecord));
-  await put(base, `Tool/gameLib/${otherKey}.gljson`, JSON.stringify({
-    libConf: { title: "另一个游戏", pic: `../gameLib/${key}_pic` }
-  }));
-  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==", "base64");
-  const cover = await put(base, `Tool/gameLib/${key}_pic`, png);
-  const { records } = await (await request(route)).json();
-  expect(records[0]).toEqual({ id, originalTitle: "原名", displayTitle: "显示名", directory: "Game moved from Windows",
-    tags: ["rpg", "收藏"], match: true, engine: "", cover: true, comment: "原版备注\n第二行",
-    firstPlayedAt: 1700000000000, lastPlayedAt: 1700003600000 });
-  expect(records[1].cover).toBe(false);
-  expect(JSON.stringify(records)).not.toContain("dllPath");
-  const image = await request(`${route}?cover=${id}`);
-  expect(image.headers.get("content-type")).toBe("image/png");
-  expect(Buffer.from(await image.arrayBuffer())).toEqual(png);
-  const nas = { kind: "nas", path: recordPath };
-  const sourceImage = `${route}?${new URLSearchParams({ "cover-file": recordPath })}`;
-  expect((await (await request(route, nas)).json()).record.cover).toBe(true);
-  expect(Buffer.from(await (await request(sourceImage)).arrayBuffer())).toEqual(png);
-  expect((await request(`${route}?cover=../../${key}.gljson`)).status).toBe(404);
-  denied.add(cover);
-  expect((await request(`${route}?cover=${id}`)).status).toBe(404);
-  expect((await (await request(route, nas)).json()).record.cover).toBe(false);
-  expect((await request(sourceImage)).status).toBe(404);
-  denied.delete(cover);
-  denied.add(recordPath);
-  expect((await request(sourceImage)).status).toBe(404);
-  denied.delete(recordPath);
-  const uploaded = await (await request(route, { kind: "upload", text: JSON.stringify(sampleRecord) })).json();
-  expect(uploaded.record.displayTitle).toBe("显示名");
-  expect(uploaded.record.cover).toBe(false);
-  expect((await (await request("library")).json()).games).toEqual([game]);
-});
-
-test("exports saved game metadata into a matching native MTool library record", async () => {
-  const base = path.join(games, "MTool export");
-  await sample(base, "MV");
-  const { game } = await (await request("add", { path: base })).json();
-  const gameRoute = `game/${game.id}`;
-  const endpoint = `${gameRoute}/mtool-library`;
-  const id = "40ea7c5a548b41ca82bbae827901da82";
-  const name = `${id}.gljson`;
-  const template = {
-    selfNWStart: true, constArgs: ["argument"],
-    libConf: { path: "C:\\Original Games\\Test\\Game.exe", libConfKey: id, title: "Original title",
-      titleTrs: "原译名", titleUser: "原自定义名", tags: ["旧标签"], pic: "", comment: "旧备注",
-      added: 1700000000000, lastLaunchInLib: 1700003600000 }
-  };
-  const file = await put(base, `Tool/gameLib/${name}`, JSON.stringify(template));
-  const input = { displayTitle: "新名称", tags: ["新标签"], comment: "新备注", firstPlayedAt: 1700000300000, lastPlayedAt: 1700303600000 };
-  expect((await request(`${gameRoute}/metadata`, input)).status).toBe(200);
-  const fromBundled = { kind: "bundled", id: `0-${name}` };
-  const response = await request(endpoint, { kind: "export", source: fromBundled });
-  expect(response.headers.get("content-disposition")).toBe(`attachment; filename="${name}"`);
-  expect(await response.json()).toEqual({ ...template, libConf: { ...template.libConf, titleUser: "新名称",
-    tags: ["新标签"], comment: "新备注", lastLaunchInLib: 1700303600000 } });
-  expect(JSON.parse(await readFile(file, "utf8"))).toEqual(template);
-  const mismatch = { kind: "upload", name: `${"1".repeat(32)}.gljson`, text: JSON.stringify(template) };
-  expect((await request(endpoint, { kind: "export", source: mismatch })).status).toBe(400);
-  const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==";
-  const companion = { kind: "upload", name, text: JSON.stringify({
-    ...template, libConf: { ...template.libConf, pic: `../gameLib/${id}_pic` }
-  }) };
-  expect((await (await request(endpoint, companion)).json()).record.coverName).toBe(`${id}_pic`);
-  expect((await request(endpoint, { kind: "export", source: { ...companion, cover: { name: "unrelated_pic", data: png } } })).status).toBe(400);
-  const zip = await request(endpoint, { kind: "export", source: { ...companion, cover: { name: `${id}_pic`, data: png } } });
-  expect(zip.headers.get("content-disposition")).toBe(`attachment; filename="${id}-gameLib.zip"`);
-  const archive = await zip.arrayBuffer();
-  const zipHeaders = { "content-type": "application/zip" };
-  const preview = await request(endpoint, archive, undefined, zipHeaders);
-  expect((await preview.json())).toMatchObject({
-    template: { kind: "upload", name },
-    record: { displayTitle: "新名称", cover: true },
-    picture: { name: `${id}_pic`, type: "image/png", data: png }
-  });
-  const split = saveArchive([
-    [`gameLib/${name}`, Buffer.from(companion.text)], [`other/${id}_pic`, Buffer.from(png, "base64")]
-  ]);
-  expect((await request(endpoint, split, undefined, zipHeaders)).status).toBe(400);
-  const many = storedZip({ [`gameLib/${name}`]: template, [`gameLib/${"1".repeat(32)}.gljson`]: template });
-  expect((await request(endpoint, many, undefined, zipHeaders)).status).toBe(400);
-  expect((await request(endpoint, { kind: "export", source: fromBundled }, 1001)).status).toBe(404);
-  denied.add(file);
-  expect((await request(endpoint, { kind: "export", source: fromBundled })).status).toBe(404);
-});
-
-test("batch imports MTool library metadata and rechecks new game targets before committing", async () => {
-  const oldBase = path.join(games, "Original");
-  const newBase = path.join(games, "New from Windows");
-  await sample(oldBase, "MV");
-  const newEntry = await sample(newBase, "MZ");
-  const { game } = await (await request("add", { path: oldBase })).json();
-  await request(`game/${game.id}/metadata`, { displayTitle: "现有名", tags: ["现有"], comment: "本地记录" });
-  const newMetadata = { libConf: { path: "D:\\PC\\New from Windows\\Game.exe", title: "日文名", titleTrs: "译名",
-    tags: ["收藏"], comment: "原版记录", added: 1700000000000, lastLaunchInLib: 1700003600000 } };
-  await put(games, "Tool/gameLib/library.gljson", JSON.stringify(newMetadata));
-  await put(games, "Tool/gameLib/bad.gljson", "broken json");
-  const imported = await (await request("mtool-library", { kind: "folder", path: games })).json();
-  expect(imported.records[0]).toMatchObject({ displayTitle: "译名", directory: "New from Windows", tags: ["收藏"], comment: "原版记录" });
-  expect(imported.skipped).toBe(1);
-  const preview = await (await request("mtool-library", { kind: "targets", path: games,
-    directories: imported.records.map(record => record.directory) })).json();
-  const [target] = preview.games;
-  expect(target.path).toBe(newBase);
-  expect(target.engine).toBe("MZ");
-  const selections = [
-    { id: game.id, displayTitle: "导入名", tags: ["新标签"], comment: imported.records[0].comment },
-    { id: target.id, path: target.path, displayTitle: "译名", tags: ["收藏"], comment: imported.records[0].comment,
-      firstPlayedAt: imported.records[0].firstPlayedAt, lastPlayedAt: imported.records[0].lastPlayedAt }
-  ];
-  denied.add(newEntry);
-  expect((await request("mtool-library", { kind: "apply", selections })).status).toBe(409);
-  expect((await (await request("library")).json()).games).toHaveLength(1);
-  expect((await (await request("library")).json()).games[0].title).toBe("现有名");
-  denied.delete(newEntry);
-  expect(await (await request("mtool-library", { kind: "apply", selections })).json()).toEqual({ added: 1, updated: 1 });
-  const { games: result } = await (await request("library")).json();
-  expect(result.map(item => [item.title, item.tags])).toEqual([["导入名", ["现有", "新标签"]], ["译名", ["收藏"]]]);
-  expect(result.map(item => item.comment)).toEqual(["本地记录", "原版记录"]);
-  expect(result[1]).toMatchObject({ firstPlayedAt: 1700000000000, lastPlayedAt: 1700003600000 });
-  expect((await (await request("library")).json()).lastPlayed).toBe(target.id);
-});
-
-test("imports a batch MTool library ZIP and binds each cover to its selected record", async () => {
-  const gamesToImport = await Promise.all(["MV", "MZ"].map(async engine => {
-    const base = path.join(games, `ZIP ${engine}`);
-    await sample(base, engine);
-    return (await (await request("add", { path: base })).json()).game;
-  }));
-  const first = "40ea7c5a548b41ca82bbae827901da82";
-  const second = "41b0cb72062176466e2f29b57c0d0221";
-  const images = [
-    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==", "base64"),
-    Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQYwMAA0HAf8DMIgGAAAAAElFTkSuQmCC", "base64")
-  ];
-  const document = (id, engine) => ({ libConf: { path: `C:\\RPG\\ZIP ${engine}\\Game.exe`, libConfKey: id,
-    titleUser: `导入 ${engine}`, tags: [engine], pic: `../gameLib/${id}_pic` } });
-  const zip = saveArchive([
-    [`Tool/gameLib/${first}.gljson`, Buffer.from(JSON.stringify(document(first, "MV")))],
-    [`Tool/gameLib/${second}.gljson`, Buffer.from(JSON.stringify(document(second, "MZ")))],
-    [`Tool/gameLib/${first}_pic`, images[0]],
-    [`Tool/gameLib/${second}_pic`, images[1]],
-    ["Tool/gameLib/broken.gljson", Buffer.from("{")]
-  ]);
-  const endpoint = "mtool-library";
-  const { records, skipped, digest } = await (await request(endpoint, zip, undefined, { "content-type": "application/zip" })).json();
-  expect(skipped).toBe(1);
-  expect(records.map(record => [record.id, record.cover])).toEqual([[`${first}.gljson`, true], [`${second}.gljson`, true]]);
-  expect((await (await request("library")).json()).games).toHaveLength(2);
-  const selections = gamesToImport.map((game, i) => ({ id: game.id, recordId: records[i].id, cover: true }));
-  const loosePicture = (bytes, key) => new File([bytes], `${key}_pic`, { type: "application/octet-stream" });
-  const looseFiles = [new File([JSON.stringify(document(first, "MV"))], `${first}.gljson`, { type: "application/json" }),
-    loosePicture(images[0], first), loosePicture(images[1], second)];
-  async function submitLoose(files, selection) {
-    const form = new FormData();
-    for (const file of files) form.append("file", file);
-    if (selection) form.append("selection", JSON.stringify(selection));
-    const body = new Response(form);
-    const headers = {
-      "content-type": body.headers.get("content-type"), "x-rpgmaker-library-archive": "1"
-    };
-    return request(endpoint, await body.arrayBuffer(), undefined, headers);
-  }
-  const previewResponse = await submitLoose(looseFiles);
-  expect(previewResponse.status).toBe(200);
-  const loosePreview = await previewResponse.json();
-  expect(loosePreview.records.map(record => [record.id, record.cover])).toEqual([[`${first}.gljson`, true]]);
-  expect((await submitLoose([...looseFiles, loosePicture(images[1], first.toUpperCase())])).status).toBe(400);
-  const looseSelection = { kind: "export", digest: loosePreview.digest, selections: [selections[0]] };
-  expect((await submitLoose([looseFiles[0], loosePicture(images[1], first), looseFiles[2]], looseSelection)).status).toBe(409);
-  const looseExport = await submitLoose(looseFiles, looseSelection);
-  expect(looseExport.status).toBe(200);
-  const looseOutput = [...saveZipEntries(Buffer.from(await looseExport.arrayBuffer()), () => 6 * 1024 * 1024)];
-  expect(looseOutput.map(entry => entry.relative)).toEqual([`gameLib/${first}.gljson`, `gameLib/${first}_pic`]);
-  expect(looseOutput[1].contents).toEqual(images[0]);
-  async function apply(input) {
-    const form = new FormData();
-    form.append("archive", new File([zip], "gameLib.zip", { type: "application/zip" }));
-    form.append("selection", JSON.stringify({ kind: "apply", digest, selections, ...input }));
-    const body = new Response(form);
-    const headers = { "content-type": body.headers.get("content-type"), "x-rpgmaker-library-archive": "1" };
-    return request(endpoint, await body.arrayBuffer(), undefined, headers);
-  }
-  expect((await apply({ digest: "wrong" })).status).toBe(409);
-  expect((await apply({ selections: [selections[0], { ...selections[1], recordId: selections[0].recordId }] })).status).toBe(400);
-  expect((await (await request("library")).json()).games.map(game => game.title)).not.toContain("导入 MV");
-  expect(await (await apply({})).json()).toEqual({ added: 0, updated: 2, importedCovers: 2, skippedCovers: 0 });
-  for (const [index, game] of gamesToImport.entries()) {
-    let result = await request(`game/${game.id}/cover`);
-    expect(result.headers.get("content-type")).toBe("image/png");
-    expect(Buffer.from(await result.arrayBuffer())).toEqual(images[index]);
-    result = await request(`game/${game.id}/settings`);
-    expect((await result.json()).displayTitle).toBe(`导入 ${game.engine}`);
-  }
-  const mv = gamesToImport[0];
-  const mz = gamesToImport[1];
-  const changed = { displayTitle: "回导的 MV", tags: ["回导"], comment: "飞牛的备注" };
-  expect((await request(`game/${mv.id}/metadata`, changed)).status).toBe(200);
-  await request(`game/${mv.id}/cover`, { action: "upload", data: images[1].toString("base64") });
-  await request(`game/${mz.id}/cover`, { action: "reset" });
-  const output = await apply({ kind: "export" });
-  expect(output.headers.get("content-disposition")).toBe('attachment; filename="MTool-gameLib.zip"');
-  const outputZip = Buffer.from(await output.arrayBuffer());
-  const files = new Map([...saveZipEntries(outputZip, () => 6 * 1024 * 1024)]
-    .map(({ relative, contents }) => [relative, contents]));
-  expect([...files.keys()]).toEqual([`gameLib/${first}.gljson`, `gameLib/${first}_pic`, `gameLib/${second}.gljson`, `gameLib/${second}_pic`]);
-  const mvExport = JSON.parse(files.get(`gameLib/${first}.gljson`).toString("utf8"));
-  expect(mvExport.libConf).toMatchObject({ libConfKey: first, path: "C:\\RPG\\ZIP MV\\Game.exe",
-    titleUser: changed.displayTitle, tags: changed.tags, comment: changed.comment });
-  expect(files.get(`gameLib/${first}_pic`)).toEqual(images[1]);
-  expect(files.get(`gameLib/${second}_pic`)).toEqual(images[1]);
-
-  const recordPath = await put(games, `Copied Tool/gameLib/${second}.gljson`, JSON.stringify(document(second, "MZ")));
-  await put(games, `Copied Tool/gameLib/${second}_pic`, images[1]);
-  const source = { kind: "upload", name: `${first}.gljson`, text: JSON.stringify(document(first, "MV")) };
-  const selected = [{ id: mv.id, source }, { id: mz.id, source: { kind: "nas", path: recordPath } }];
-  const loose = await request(endpoint, { kind: "files", files: [source] });
-  expect((await loose.json()).records[0]).toMatchObject({ exportable: true, sourceIndex: 0 });
-  const folder = await request(endpoint, { kind: "folder", path: path.dirname(recordPath) });
-  expect((await folder.json()).records[0]).toMatchObject({ exportable: true, templatePath: recordPath });
-  const fromSources = await request(endpoint, { kind: "export", selections: selected });
-  expect(Buffer.from(await fromSources.arrayBuffer())).toEqual(outputZip);
-  expect((await request(endpoint, { kind: "export", selections: [selected[0], { id: mz.id, source }] })).status).toBe(400);
-  denied.add(recordPath);
-  expect((await request(endpoint, { kind: "export", selections: selected })).status).toBe(404);
-});
-
-test("imports authorized MTool library companion covers while preserving a custom cover", async () => {
-  const base = path.join(games, "MTool batch cover");
-  await sample(base, "MV");
-  const { game } = await (await request("add", { path: base })).json();
-  const id = "41b0cb72062176466e2f29b57c0d0221";
-  const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==", "base64");
-  const originalCover = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8AAQYwMAA0HAf8DMIgGAAAAAElFTkSuQmCC", "base64");
-  const record = await put(games, `Tool/gameLib/${id}.gljson`, JSON.stringify({
-    libConf: { path: "D:\\MTool batch cover\\Game.exe", title: "MTool batch cover", pic: `..\\gameLib\\${id}_pic` }
-  }));
-  const companion = await put(games, `Tool/gameLib/${id}_pic`, image);
-  const batch = "mtool-library";
-  const target = `game/${game.id}/cover`;
-  const { records } = await (await request(batch, { kind: "folder", path: games })).json();
-  expect(records[0]).toMatchObject({ cover: true, coverRecord: record });
-  const selections = [{ id: game.id, displayTitle: "导入", tags: [], coverRecord: record }];
-  denied.add(companion);
-  expect(await (await request(batch, { kind: "apply", selections })).json())
-    .toEqual({ added: 0, updated: 1, importedCovers: 0, skippedCovers: 1 });
-  expect((await request(target)).status).toBe(204);
-  denied.delete(companion);
-  expect(await (await request(batch, { kind: "apply", selections })).json())
-    .toEqual({ added: 0, updated: 1, importedCovers: 1, skippedCovers: 0 });
-  expect(Buffer.from(await (await request(target)).arrayBuffer())).toEqual(image);
-  expect((await request(target, { action: "upload", data: originalCover.toString("base64") })).status).toBe(200);
-  expect(await (await request(batch, { kind: "apply", selections })).json())
-    .toEqual({ added: 0, updated: 1, importedCovers: 0, skippedCovers: 1 });
-  expect(Buffer.from(await (await request(target)).arrayBuffer())).toEqual(originalCover);
-});
-
-test("reads the selected engine's MTool timer and persists only the explicitly chosen slot", async () => {
+test("persists an explicitly chosen timer and slot independently per account", async () => {
   const base = path.join(games, "MTool timed saves");
   await sample(base, "MZ");
-  const file = await put(base, "Tool/fakeLocalStorage.json", JSON.stringify({
-    AutoSaveDisabled_mv: "1", AutoSaveInv_mv: "120000", AutoSaveDisabled_mz: "0", AutoSaveInv_mz: "180000",
-    mvFixFontSize: "-3", unrelated: "not exposed"
-  }));
   const { game } = await (await request("add", { path: base })).json();
   const route = `game/${game.id}/timed-autosave`;
-  const font = `game/${game.id}/play-preset?mtool=font`;
   const session = () => request(`game/${game.id}/session`, {}).then(response => response.json());
-  expect(await (await request(route)).json()).toEqual({ policy: null, mtool: { seconds: 180 } });
-  expect(await (await request(font)).json()).toEqual({ mtool: { offset: -3 } });
+  expect(await (await request(route)).json()).toEqual({ policy: null });
   expect((await session()).timedAutoSave).toBeUndefined();
   expect((await request(route, { policy: { seconds: 180, slot: 0 } })).status).toBe(400);
   expect(await (await request(route, { policy: { seconds: 180, slot: 2 } })).json()).toEqual({
     policy: { seconds: 180, slot: 2 }
   });
   expect((await session()).timedAutoSave).toEqual({ seconds: 180, slot: 2 });
-  denied.add(file);
-  expect(await (await request(route)).json()).toEqual({ policy: { seconds: 180, slot: 2 }, mtool: null });
-  expect(await (await request(font)).json()).toEqual({ mtool: null });
   await request("add", { path: base }, 1001);
   expect((await (await request(route, undefined, 1001)).json()).policy).toBeNull();
 });
 
-test("reads a local MTool font family only on request and keeps it distinct from font uploads", async () => {
+test("configures a browser font family independently of font uploads", async () => {
   const base = path.join(games, "MTool font");
   await sample(base, "MZ");
-  const file = await put(base, "Tool/fixFontName", "\uFEFF黑体\r\n");
   const { game } = await (await request("add", { path: base })).json();
   const route = `game/${game.id}/font`;
   const session = () => request(`game/${game.id}/session`, {}).then(response => response.json());
-  expect(await (await request(`${route}?mtool=family`)).json()).toEqual({ family: "黑体" });
   expect((await session()).fontFamily).toBeUndefined();
   expect((await request(route, { action: "family", family: `font", other` })).status).toBe(400);
   expect(await (await request(route, { action: "family", family: "黑体" })).json()).toEqual({ fontFamily: "黑体" });
   expect((await session()).fontFamily).toBe("黑体");
   expect((await session()).fontName).toBeNull();
-  denied.add(file);
-  expect(await (await request(`${route}?mtool=family`)).json()).toEqual({ family: null });
   await request(route, { action: "family", family: null });
   expect((await session()).fontFamily).toBeUndefined();
-});
-
-test("validates the original MCenter quick slot and tag file formats", () => {
-  expect(mcenterQuickSavePreference("QuickSaveSystem_slot", "\uFEFF 19")).toBe("19");
-  expect(() => mcenterQuickSavePreference("QuickSaveSystem_slot", "1001")).toThrow("mcenter-script");
-  expect(() => mcenterQuickSavePreference("arbitrary", "1")).toThrow("mcenter-script");
-  const tag = { id: "native-tag", name: "第一个标签", savefileId: 19 };
-  expect(JSON.parse(mcenterQuickSavePreference("QuickSave_Tags", JSON.stringify({ tags: [tag] })))).toEqual({
-    tags: [{ ...tag, star: 0 }]
-  });
-  expect(() => mcenterQuickSavePreference("QuickSave_Tags", JSON.stringify({ tags: [tag, tag] }))).toThrow("mcenter-script");
-});
-
-test("imports nested MCenter translation fixes while keeping opaque scripts out of the game session", async () => {
-  const base = path.join(games, "MCenter exported structure");
-  await sample(base, "MZ");
-  const entry = {
-    "100": { id: 100, name: "合集", type: "coll", gameengine: "RPG Maker MZ", data: [-1, 101, 102, 103, 104, 123] },
-    "101": { id: 101, name: "嵌套合集", type: "coll", data: [100, 103] },
-    "102": { id: 102, name: "脚本示例", type: "script", data: "instrumentation-only" },
-    "103": { id: 103, name: "翻译修正", type: "trs", gameengine: "RPG Maker MZ", data: [["原文", "译文", "修订"]] },
-    "104": { id: 104, name: "其他引擎", type: "trs", gameengine: "RPG Maker MV", data: [["", "错误", "绝不导入"]] },
-    "105": { id: 105, name: "游戏内标记", type: "script", data: "//@AutoLoad @Evalv8\nwindow.fixtureOnly = true;" },
-    "106": { id: 106, name: "工具脚本", type: "script", data: "//@GlobalAutoLoad @Evalv8\nwindow.fixtureOnly = true;" },
-    "108": { id: 108, name: "v8Eval 样本", type: "script", data: "//@AutoLoad\nv8Eval('window.bridgeFixture = true');" },
-    "109": { id: 109, name: "带示例的空脚本", type: "script", data: "//@AutoLoad\n/* v8Eval('example') */\n" }
-  };
-  const file = await put(base, "CollData.json", JSON.stringify(entry));
-  const { game } = await (await request("add", { path: base })).json();
-  await request("add", { path: base }, 1001);
-  const route = `game/${game.id}`;
-  const api = `${route}/mcenter`;
-  expect((await (await request(api)).json()).bundle).toBeNull();
-  denied.add(file);
-  expect((await request(api, { action: "inspect", source: { kind: "game" } })).status).toBe(404);
-  denied.delete(file);
-  const { bundle } = await (await request(api, { action: "inspect", source: { kind: "game" } })).json();
-  expect(bundle.objects.find(item => item.id === "102")).toEqual({
-    id: "102", type: "script", name: "脚本示例", gameEngine: "", compatible: true, autoLoad: false, scriptStatus: "target"
-  });
-  expect(bundle.objects.find(item => item.id === "105")).toEqual({
-    id: "105", type: "script", name: "游戏内标记", gameEngine: "", compatible: true, autoLoad: true, scriptStatus: "game"
-  });
-  expect(bundle.objects.find(item => item.id === "108").scriptMode).toBe("bridge");
-  expect(bundle.objects.find(item => item.id === "109").scriptStatus).toBe("target");
-  expect(bundle.objects.find(item => item.id === "104").compatible).toBe(false);
-  const source = { kind: "upload", name: "CollData.json", text: JSON.stringify(entry) };
-  expect((await request(api, { action: "install", expected: "stale", source, selected: ["100"] })).status).toBe(409);
-  const persisted = (await (await request(api, { action: "install", expected: bundle.id, source, selected: ["100", "103"] })).json()).bundle;
-  expect(persisted.missing).toEqual(["123"]);
-  expect(persisted.activeRules).toBe(1);
-  expect((await (await request(api, undefined, 1001)).json()).bundle).toBeNull();
-  const session = await (await request(`${route}/session`, {})).json();
-  expect(session.translations.mcenterRules).toEqual([{ original: "原文", find: "译文", replacement: "修订", first: true }]);
-  expect(session.mcenterScripts).toBeUndefined();
-  expect(JSON.stringify(session)).not.toContain("instrumentation-only");
-  expect((await request(api, { action: "run", expected: bundle.id, id: "105" })).status).toBe(400);
-  expect((await request(api, { action: "select", expected: bundle.id, scripts: ["106"], selected: ["100"] })).status).toBe(400);
-  const enabled = await (await request(api, { action: "select", expected: bundle.id, scripts: ["105"], selected: ["100"] })).json();
-  expect(enabled.bundle.scripts).toEqual(["105"]);
-  expect((await (await request(`${route}/session`, {})).json()).mcenterScripts).toEqual([
-    { id: "105", name: "游戏内标记", code: entry["105"].data, autoLoad: true }
-  ]);
-  expect((await request(api, { action: "run", expected: bundle.id, id: "105" }, 1001)).status).toBe(409);
-  const otherContent = JSON.stringify({ 107: { id: 107, name: "额外修正", type: "trs", data: [["", "其他", "另外"]] } });
-  const otherSource = { kind: "upload", name: "other.json", text: otherContent };
-  const other = (await (await request(api, { action: "inspect", source: otherSource })).json()).bundle;
-  const combined = await (await request(api, { action: "install", expected: other.id, source: otherSource, selected: ["107"] })).json();
-  expect(combined.installed).toEqual([{ id: bundle.id, name: "CollData.json" }, { id: other.id, name: "other.json" }]);
-  expect((await (await request(`${api}?id=${bundle.id}`)).json()).bundle.scripts).toEqual(["105"]);
-  const combinedSession = await (await request(`${route}/session`, {})).json();
-  expect(combinedSession.translations.mcenterRules.map(rule => rule.find).sort()).toEqual(["其他", "译文"]);
-  expect((await request(api, { action: "select", expected: bundle.id, selected: ["missing"] })).status).toBe(400);
-  const cleared = await (await request(api, { action: "clear", expected: bundle.id })).json();
-  expect(cleared.bundle.id).toBe(other.id);
-  expect((await (await request(`${route}/session`, {})).json()).mcenterScripts).toBeUndefined();
-  expect((await (await request(api, { action: "clear", expected: other.id })).json()).bundle).toBeNull();
-  await request(api, { action: "game-bundle", enabled: false });
-  expect((await (await request(`${route}/session`, {})).json()).translations.mcenterRules).toBeUndefined();
-});
-
-test("shares MCenter choices across games of the same engine within only one account", async () => {
-  const registered = [];
-  for (const [dir, engine] of [["First MV", "MV"], ["Second MV", "MV"], ["Other MZ", "MZ"]]) {
-    const base = path.join(games, dir);
-    await sample(base, engine);
-    registered.push((await (await request("add", { path: base })).json()).game);
-    await request("add", { path: base }, 1001);
-  }
-  const center = `game/${registered[0].id}/mcenter`;
-  const source = { kind: "upload", name: "Shared.json", text: JSON.stringify({
-    60: { type: "trs", data: [["", "旧", "共享"]] },
-    61: { type: "script", data: "//@AutoLoad @Evalv8\nwindow.sharedFixture = 1;" }
-  }) };
-  const shared = (await (await request(center, { action: "inspect", scope: "shared", source })).json()).bundle;
-  expect((await request(center, { action: "install", scope: "shared", source,
-    expected: shared.id, selected: ["60"], scripts: ["61"] })).status).toBe(200);
-  const launch = async (game, uid) => (await (await request(`game/${game.id}/session`, {}, uid)).json());
-  expect((await launch(registered[1])).translations.mcenterRules[0].replacement).toBe("共享");
-  expect((await launch(registered[1])).mcenterScripts[0].id).toBe("61");
-  expect((await launch(registered[1], 1001)).mcenterScripts).toBeUndefined();
-  expect((await launch(registered[2])).translations.mcenterRules).toBeUndefined();
-  expect((await (await request(`game/${registered[1].id}/mcenter?scope=shared`)).json()).bundle.id).toBe(shared.id);
-  expect((await (await request(`game/${registered[1].id}/mcenter?scope=game`)).json()).bundle).toBeNull();
-});
-
-test("reads updated game-bundled MCenter fixes while requiring separate script opt-in", async () => {
-  const base = path.join(games, "Bundled MCenter");
-  await sample(base, "MZ");
-  const { game } = await (await request("add", { path: base })).json();
-  await request("add", { path: base }, 1001);
-  const route = `game/${game.id}`;
-  const api = `${route}/mcenter`;
-  const source = replacement => JSON.stringify({
-    30: { type: "coll", data: [31, 32] },
-    31: { type: "trs", data: [["", "旧", replacement]] },
-    32: { type: "script", data: "//@Evalv8 @AutoLoad\nwindow.marker = true;" }
-  });
-  const file = await put(base, "CollData.json", source("刚开始"));
-  const saved = async uid => (await (await request(`${route}/session`, {}, uid)).json());
-  expect((await saved()).translations.mcenterRules[0].replacement).toBe("刚开始");
-  expect((await saved()).mcenterScripts).toBeUndefined();
-  const summary = await (await request(api)).json();
-  expect(summary.gameBundle).toEqual({ enabled: true, name: "CollData.json", activeRules: 1 });
-  await writeFile(file, source("已更新"));
-  expect((await saved()).translations.mcenterRules[0].replacement).toBe("已更新");
-  await request(api, { action: "game-bundle", enabled: false });
-  expect((await saved()).translations.mcenterRules).toBeUndefined();
-  expect((await saved(1001)).translations.mcenterRules[0].replacement).toBe("已更新");
-  denied.add(file);
-  expect((await saved(1001)).translations.mcenterRules).toBeUndefined();
-});
-
-test("suspends a changed or unreadable installed game bundle until the new version is approved", async () => {
-  const base = path.join(games, "Bundled patch update");
-  await sample(base, "MV");
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}`;
-  const center = `${route}/mcenter`;
-  const bundleFor = value => JSON.stringify({
-    100: { type: "trs", data: [["", "旧", value]] },
-    102: { type: "script", data: `//@Evalv8 @AutoLoad\nwindow.marker = ${JSON.stringify(value)};` }
-  });
-  const file = await put(base, "CollData.json", bundleFor("旧版"));
-  const source = { kind: "game" };
-  const { bundle } = await (await request(center, { action: "inspect", source })).json();
-  const install = (version, selected, scripts) =>
-    request(center, { action: "install", source, expected: version.id, updatedFrom: version.updatedFrom, selected, scripts });
-  expect((await install(bundle, ["100"], ["102"])).status).toBe(200);
-  const session = () => request(`${route}/session`, {}).then(response => response.json());
-  expect((await session()).mcenterScripts[0].code).toContain("旧版");
-  await writeFile(file, bundleFor("新版"));
-  expect((await session()).mcenterScripts).toBeUndefined();
-  expect((await session()).translations.mcenterRules).toEqual([]);
-  expect((await (await request(center)).json()).gameBundle.updateAvailable).toBe(true);
-  expect((await request(center, { action: "run", id: "102", expected: bundle.id })).status).toBe(409);
-  const { bundle: current } = await (await request(center, { action: "check-update", expected: bundle.id })).json();
-  expect(current).toMatchObject({ bundled: true, updatedFrom: bundle.id, selected: ["100"], scripts: [] });
-  const applied = await install(current, current.selected, current.scripts);
-  expect((await applied.json()).installed.map(item => item.id)).toEqual([current.id]);
-  expect((await session()).translations.mcenterRules[0].replacement).toBe("新版");
-  expect((await session()).mcenterScripts).toBeUndefined();
-  denied.add(file);
-  expect((await (await request(center)).json()).gameBundle.sourceUnavailable).toBe(true);
-  expect((await session()).translations.mcenterRules).toEqual([]);
-});
-
-test("preserves explicitly approved preload timing through CollData export", async () => {
-  const base = path.join(games, "Center preload");
-  await sample(base, "MV");
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}/mcenter`;
-  const script = { action: "save-script", name: "启动之前", mode: "direct", body: "window.example = true;",
-    timing: "preload", autoLoad: true };
-  expect((await request(route, { ...script, mode: "bridge" })).status).toBe(400);
-  const { bundle } = await (await request(route, script)).json();
-  const start = async () => (await (await request(`game/${game.id}/session`, {})).json()).mcenterScripts;
-  expect(await start()).toBeUndefined();
-  const [id] = bundle.roots;
-  expect((await request(route, { action: "select", expected: bundle.id, selected: [], scripts: [id] })).status).toBe(200);
-  expect((await start())[0]).toMatchObject({ id, autoLoad: true, timing: "preload" });
-  expect((await request(route, { action: "run", expected: bundle.id, id })).status).toBe(400);
-  const { objects } = await (await request(route, { action: "export", expected: bundle.id })).json();
-  expect(objects[id].data.split("\n")[0]).toBe("//@Evalv8 @AppPreload");
-  const source = { kind: "upload", name: "CollData.json", text: JSON.stringify(objects) };
-  const imported = await (await request(route, { action: "inspect", source })).json();
-  expect(imported.bundle.objects[0].timing).toBe("preload");
-});
-
-test("creates and edits local MCenter scripts without enabling new code by default", async () => {
-  const base = path.join(games, "Center script editor");
-  await sample(base, "MZ");
-  const { game } = await (await request("add", { path: base })).json();
-  await request("add", { path: base }, 1001);
-  const route = `game/${game.id}/mcenter`;
-  const draft = { action: "save-script", name: "本地脚本", body: "window.marker = 'first';", autoLoad: true };
-  let result = await (await request(route, draft)).json();
-  const { id: first, roots } = result.bundle;
-  const id = roots[0];
-  expect(result.bundle.local).toBe(true);
-  expect(result.bundle.scripts).toEqual([]);
-  expect((await request(route, { action: "run", expected: first, id })).status).toBe(400);
-  expect((await (await request(route, { action: "source", expected: first, id })).json()).code)
-    .toBe(`//@Evalv8 @AutoLoad\n${draft.body}`);
-  expect((await request(route, { action: "source", expected: first, id }, 1001)).status).toBe(409);
-  await request(route, { action: "select", expected: first, selected: [], scripts: [id] });
-  result = await (await request(route, { ...draft, expected: first, id, body: "window.marker = 'updated';" })).json();
-  expect(result.bundle.roots).toEqual([id]);
-  expect(result.bundle.scripts).toEqual([id]);
-  expect(result.installed).toHaveLength(1);
-  expect((await request(route, { ...draft, expected: first, id })).status).toBe(409);
-  expect((await (await request(`game/${game.id}/session`, {})).json()).mcenterScripts[0].code).toContain("updated");
-});
-
-test("composes a portable local collection and keeps its output after the source bundle is removed", async () => {
-  const base = path.join(games, "Compose center");
-  await sample(base, "MZ");
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}`;
-  const api = `${route}/mcenter`;
-  const source = await (await request(api, { action: "save-script", name: "原脚本", body: "window.fixture = 1;", autoLoad: false })).json();
-  await request(`${route}/translation-rules`, { rules: [{ original: "", find: "旧词", replacement: "新词" }] });
-  const authored = (await (await request(api, { action: "save-collection", name: "本地合集",
-    dependencies: [source.bundle.id], localRules: true })).json()).bundle;
-  expect(authored.components).toEqual({ ids: [source.bundle.id], localRules: true });
-  expect(authored.scripts).toEqual([]);
-  const root = authored.objects.find(entry => entry.id === authored.roots[0]);
-  expect(root.children).toHaveLength(2);
-  expect((await request(api, { action: "save-script", expected: authored.id, id: root.id, name: "错误",
-    body: "window.fixture = 2;", autoLoad: false })).status).toBe(409);
-  const renamed = (await (await request(api, { action: "save-collection", name: "更名后",
-    expected: authored.id, dependencies: [source.bundle.id], localRules: true })).json()).bundle;
-  expect(renamed.roots).toEqual(authored.roots);
-  expect(renamed.name).toBe("更名后");
-  await request(api, { action: "clear", expected: source.bundle.id });
-  const exported = await (await request(api, { action: "export", expected: renamed.id })).json();
-  expect(Object.values(exported.objects).map(entry => entry.type).sort()).toEqual(["coll", "script", "trs"]);
-});
-
-test("exports local replacements as authentic MCenter collection objects with equivalent matching", async () => {
-  const base = path.join(games, "Center export");
-  await sample(base, "MV");
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}`;
-  const rules = [
-    { original: "/start/", find: "a+b", replacement: "$1" },
-    { original: "", find: "(dog)", findRegex: true, findFlags: "", replacement: "$1go" }
-  ];
-  expect((await request(`${route}/mcenter`, { action: "export-local" })).status).toBe(400);
-  expect((await request(`${route}/translation-rules`, { rules })).status).toBe(200);
-  const exported = (await (await request(`${route}/mcenter`, { action: "export-local" })).json()).objects;
-  const root = Object.values(exported).find(entry => entry.type === "coll");
-  expect(Object.keys(exported)).toHaveLength(2);
-  expect(exported[root.data[0]].type).toBe("trs");
-  expect(exported[root.data[0]].gameengine).toBe("RPG Maker MV");
-  const engine = createTranslationRules(pattern => RE2JS.compile(pattern));
-  const parsed = parseMCenter(JSON.stringify(exported), "MV", engine.validate);
-  const imported = engine.validate(selectMCenter(parsed, [String(root.id)]).rules);
-  expect(engine.apply(imported, "/start/", "a+b a+b dog dog")).toBe("$1 $1 doggo dog");
-  expect(engine.apply(imported, "start", "a+b dog dog")).toBe("a+b doggo dog");
-});
-
-test("fetches public MTool catalog items and resolves nested references without fetching an object twice", async () => {
-  const calls = [];
-  let downloadCount = 0;
-  const catalog = createMCenterCatalog(async (url, options) => {
-    const endpoint = new URL(url);
-    assertEqualOrigin();
-    const body = JSON.parse(options.body);
-    calls.push([endpoint.pathname, body]);
-    if (endpoint.pathname.endsWith("search.php")) {
-      expect(body.gameengine).toBe("RPG Maker MZ");
-      expect(body.name).toBe("试例");
-      return Response.json({ data: [{ id: 2, name: "公开合集", type: "coll", public: 1 },
-        { id: 3, name: "私人记录", type: "coll", public: 0 }], total: 2 });
-    }
-    downloadCount++;
-    const objects = {
-      2: { id: 2, name: "公开合集", type: "coll", public: 1, data: [-1, 4, 5], downloadcnt: downloadCount },
-      4: { id: 4, name: "公开修正", type: "trs", public: 1, data: [["", "试例", "试"]], downloadcnt: downloadCount },
-      5: { id: 5, name: "内部合集", type: "coll", public: 1, data: [2, 4] }
-    };
-    return Response.json(Object.fromEntries(body.filter(id => Object.hasOwn(objects, id)).map(id => [id, objects[id]])));
-    function assertEqualOrigin() {
-      expect(endpoint.origin).toBe("https://trs.mtool.app");
-      expect(options.redirect).toBe("error");
-    }
-  });
-  const results = await catalog.search("MZ", { name: " 试例 ", type: "coll", page: 1 });
-  expect(results.items).toEqual([{ id: "2", name: "公开合集", type: "coll", owner: "", gameEngine: "", compatible: true }]);
-  await expect(catalog.download("https://example.invalid")).rejects.toThrow();
-  const first = await catalog.download("2");
-  expect(first.root).toBe("2");
-  expect(Object.keys(JSON.parse(first.text))).toEqual(["2", "4", "5"]);
-  expect(calls.slice(1).map(([, body]) => body)).toEqual([[2], [4, 5]]);
-  expect((await catalog.download(2)).text).toBe(first.text);
-});
-
-test("classifies public MTool save and load commands without evaluating the desktop environment", () => {
-  const objects = {
-    21938: { type: "script", data: "tEnv.MVClass.MvMain.instance.pushScene('Scene_Save')" },
-    23912: { type: "script", data: `tEnv.MVClass.MvMain.instance.pushScene("Scene_Load");` },
-    3: { type: "script", data: "//@evalv8\nwindow.marker = true;" },
-    4: { type: "script", data: "tEnv.MVClass.MvMain.instance.pushScene('Scene_Save'); tEnv.other();" },
-    5: { type: "script", data: "//@GlobalAutoLoad\n tEnv.MVClass.MvMain.instance.pushScene('Scene_Load');" },
-    6: { type: "script", data: "//@AutoLoad\n tEnv.procTrsStrings = function (inputs) { return inputs; };" },
-    7: { type: "script", data: "//@AutoLoad\n tEnv.Impl.Translate.instance.getStrings = async function () { return []; };" }
-  };
-  const result = parseMCenter(JSON.stringify(objects), "MV", () => []);
-  const scripts = Object.fromEntries(result.objects.map(item => [item.id, item]));
-  expect(scripts["21938"]).toMatchObject({ scriptStatus: "game", scriptMode: "command", scene: "save", autoLoad: false });
-  expect(scripts["23912"]).toMatchObject({ scriptStatus: "game", scriptMode: "command", scene: "load", autoLoad: false });
-  expect(scripts["3"].scriptStatus).toBe("game");
-  expect(scripts["4"].scriptStatus).toBe("target");
-  expect(scripts["5"].scriptStatus).toBe("target");
-  expect(scripts["6"]).toMatchObject({ scriptStatus: "game", scriptMode: "text", autoLoad: true });
-  expect(scripts["7"]).toMatchObject({ scriptStatus: "game", scriptMode: "text", autoLoad: true });
-});
-
-test("reads flags only from a complete MCenter userscript header", () => {
-  const header = "// ==UserScript==\n";
-  const footer = "// ==/UserScript==\n";
-  const objects = {
-    1: { type: "script", data: `${header}// @AutoLoad\n// @Evalv8\n${footer}window.marker = true;` },
-    2: { type: "script", data: `${header}// @description mentions @AutoLoad\n// @Evalv8\n${footer}window.marker = true;` },
-    3: { type: "script", data: `${header}// @AutoLoad\n// @Evalv8\nwindow.marker = true;` },
-    4: { type: "script", data: `${header}// @AutoLoad\n// @EvalRGSS\n${footer}v8Eval('true');` }
-  };
-  const { objects: scripts } = parseMCenter(JSON.stringify(objects), "MV", () => []);
-  expect(scripts[0]).toMatchObject({ scriptStatus: "game", autoLoad: true });
-  expect(scripts[1]).toMatchObject({ scriptStatus: "game", autoLoad: false });
-  expect(scripts[2]).toMatchObject({ scriptStatus: "target", autoLoad: false });
-  expect(scripts[3].scriptStatus).toBe("target");
-});
-
-test("finds general MCenter objects without enabling scripts for other engines", async () => {
-  const items = [
-    { id: 15, name: "MV/MZ 通用脚本", type: "script", public: 1, gameengine: "", data: "//@Evalv8\nvoid 0;" },
-    { id: 16, name: "VX Ace 脚本", type: "script", public: 1, gameengine: "RPG Maker VxAce", data: "//@Evalv8\nvoid 0;" }
-  ];
-  const catalog = createMCenterCatalog(async (_url, options) => {
-    expect(JSON.parse(options.body).gameengine).toBe("");
-    return Response.json({ data: items, total: items.length });
-  });
-  const search = await catalog.search("MZ", { name: "", type: "script", page: 1, allEngines: true });
-  expect(search.items.map(({ id, compatible }) => [id, compatible])).toEqual([["15", true], ["16", false]]);
-  const objects = parseMCenter(JSON.stringify(Object.fromEntries(items.map(item => [item.id, item]))), "MZ", () => [])
-    .objects;
-  expect(objects.map(item => item.scriptStatus)).toEqual(["game", "engine"]);
-});
-
-test("passes published MCenter language, engine and owner filters without coercing unknown values", async () => {
-  const catalog = createMCenterCatalog(async (_url, options) => {
-    expect(JSON.parse(options.body)).toMatchObject({
-      gameengine: "RPG Maker MV", slang: "0", lang: "1", transengine: "XiaoYi", ownername: "Author", ownerid: "100"
-    });
-    return Response.json({ total: 1, data: [{ id: 12, type: "trs", public: 1, ownername: "Author", ownerid: 100,
-      gameengine: "RPG Maker MV", slang: "0", lang: 1, transengine: "XiaoYi" }] });
-  });
-  const criteria = { name: "", type: "trs", page: 1, sourceLanguage: "0", targetLanguage: "1", translationEngine: "XiaoYi",
-    ownerName: " Author ", ownerId: "100" };
-  const result = await catalog.search("MV", criteria);
-  expect(result.items[0]).toMatchObject({ id: "12", owner: "Author", ownerId: "100", sourceLanguage: 0,
-    targetLanguage: 1, translationEngine: "XiaoYi" });
-  await expect(catalog.search("MV", { ...criteria, targetLanguage: "999" })).rejects.toThrow("mcenter-selection");
-});
-
-test("checks catalog updates without preserving consent for a changed script", async () => {
-  const base = path.join(games, "Catalog updates");
-  await sample(base, "MZ");
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}`;
-  const api = `${route}/mcenter`;
-  let version = 1;
-  catalogOverride = { async download() {
-    return { root: "90", name: "公开样本 #90", text: JSON.stringify({
-      90: { type: "coll", data: [91, 92, 93] },
-      91: { type: "trs", data: [["", "源", `译${version}`]] },
-      92: { type: "script", data: `//@Evalv8 @AutoLoad\nwindow.fixtureMarker = ${version};` },
-      93: { type: "script", data: "//@Evalv8 @AutoLoad\nwindow.unchangedMarker = true;" }
-    }) };
-  } };
-  const source = { kind: "catalog", id: "90" };
-  const inspected = (await (await request(api, { action: "inspect", source })).json()).bundle;
-  await request(api, { action: "install", source, expected: inspected.id, selected: ["90"], scripts: ["92", "93"] });
-  expect((await (await request(api, { action: "check-update", expected: inspected.id })).json()).bundle).toBeNull();
-  version = 2;
-  const update = (await (await request(api, { action: "check-update", expected: inspected.id })).json()).bundle;
-  expect(update.selected).toEqual(["90"]);
-  expect(update.scripts).toEqual(["93"]);
-  expect(update.updatedFrom).toBe(inspected.id);
-  expect(update.catalogId).toBe("90");
-  expect((await (await request(`${route}/session`, {})).json()).mcenterScripts.map(script => script.id)).toEqual(["92", "93"]);
-  const changed = await request(api, { action: "install", source, expected: update.id, updatedFrom: update.updatedFrom,
-    selected: update.selected, scripts: update.scripts });
-  expect(changed.status).toBe(200);
-  const complete = await changed.json();
-  expect(complete.installed).toEqual([{ id: update.id, name: "公开样本 #90" }]);
-  const launch = await (await request(`${route}/session`, {})).json();
-  expect(launch.mcenterScripts.map(script => script.id)).toEqual(["93"]);
-  expect(launch.translations.mcenterRules[0].replacement).toBe("译2");
-  expect((await request(api, { action: "install", source, expected: update.id, updatedFrom: inspected.id,
-    selected: ["90"], scripts: ["92"] })).status).toBe(409);
-});
-
-test("refreshes a previously truncated MCenter bundle without changing its source hash", async () => {
-  const base = path.join(games, "MCenter large refresh");
-  await sample(base, "MV");
-  const { game } = await (await request("add", { path: base })).json();
-  const route = `game/${game.id}`;
-  const endpoint = `${route}/mcenter`;
-  const rows = Array.from({ length: 410 }, (_, index) => [`名词${index}`, `原译${index}`, `新译${index}`]);
-  catalogOverride = { async download() {
-    return { root: "501", name: "公开名词样本", text: JSON.stringify({
-      501: { type: "coll", data: [502] }, 502: { type: "trs", data: rows }
-    }) };
-  } };
-  const source = { kind: "catalog", id: "501" };
-  const { bundle } = await (await request(endpoint, { action: "inspect", source })).json();
-  const selected = ["501"];
-  expect((await request(endpoint, { action: "install", source, expected: bundle.id, selected, scripts: [] })).status).toBe(200);
-  const { savePath } = await (await request(`${route}/settings`)).json();
-  const file = path.join(savePath, "mcenter.json");
-  const records = JSON.parse(await readFile(file, "utf8"));
-  const fix = records[0].bundle.objects.find(object => object.id === "502");
-  fix.rules = fix.rules.slice(0, 384);
-  fix.skipped = 26;
-  await writeFile(file, JSON.stringify(records));
-  const before = await (await request(`${route}/session`, {})).json();
-  expect(before.translations.mcenterRules).toHaveLength(384);
-  const { bundle: update } = await (await request(endpoint, { action: "check-update", expected: bundle.id })).json();
-  expect(update).toMatchObject({ id: bundle.id, updatedFrom: bundle.id, activeRules: 410, selected });
-  expect((await request(endpoint, { action: "install", source, expected: update.id, updatedFrom: update.updatedFrom,
-    selected: update.selected, scripts: update.scripts })).status).toBe(200);
-  const after = await (await request(`${route}/session`, {})).json();
-  expect(after.translations.mcenterRules).toHaveLength(410);
 });
 
 test("extracts standard game text from unvisited authorized maps and excludes event scripts", async () => {

@@ -71,8 +71,13 @@ def verify(package, source_manifest):
         with tarfile.open(fileobj=io.BytesIO(app), mode="r:gz") as inner:
             check_members(inner)
             for name in ["server.js", "public/index.html", "public/game-tools.js", "public/runner.js",
-                         "public/locale.js", "public/ui-language.js"]:
+                         "public/game-locks.js", "public/locale.js", "public/ui-language.js",
+                         "translation-file.js", "native-saves.js", "mtool-saves.js"]:
                 require(inner.getmember(name).isfile(), f"Missing application component {name}")
+            retired = {"mtool-library.js", "mtool-lock-archive.js", "mtool-locks.js", "mtool-preferences.js"}
+            for name in inner.getnames():
+                leaf = PurePosixPath(name).name
+                require(not leaf.startswith("mcenter") and leaf not in retired, f"Unexpected retired component {name}")
             for locale in locales:
                 require(json.loads(file_bytes(inner, f"public/locales/{locale}.json")), f"Empty catalog for {locale}")
             entries = json.loads(file_bytes(inner, "ui/config"))[".url"]

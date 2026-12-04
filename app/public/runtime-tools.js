@@ -174,7 +174,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   function setTranslations(settings) {
     translationEnabled = settings?.enabled === true;
     translations = new Map(settings?.entries || []);
-    corrections = createTranslationCorrections(dialogue, translationRules, settings, maxMCenterRules);
+    corrections = createTranslationCorrections(dialogue, translationRules, settings);
   }
   setTranslations(initialTranslations);
 
@@ -440,7 +440,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const toBackup = options.autoSaveMode === "backup";
     if (!ready() || !(g.Scene_Map && g.SceneManager?._scene instanceof g.Scene_Map) ||
         g.SceneManager.isSceneChanging?.() || g.$gamePlayer?.isTransferring?.()) return;
-    // Like MTool Raw, a backup can capture an event in progress. A slot autosave still waits for a quiet map.
+    // A snapshot can capture an event in progress. Slot autosave waits for a quiet map.
     if (!toBackup && (g.$gameMap.isEventRunning?.() || g.$gameMessage?.isBusy?.())) return;
     if (!toBackup && options.autoSaveSlot > (g.DataManager?.maxSavefiles?.() ?? 0)) {
       options.autoSaveSeconds = 0;
@@ -2331,16 +2331,9 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     needGame();
     if (action === "lock-preset-read") return { locks: [...locked.values()] };
     if (action === "lock-preset-apply") {
-      const only = request.sections ?? (request.section ? [request.section] : null);
-      if (only !== null && (!Array.isArray(only) || !only.length || only.length > 2 || new Set(only).size !== only.length ||
-          only.some(kind => !["variables", "switches"].includes(kind)))) throw new Error(t("MTool 锁定文件类别不一致"));
-      if (!lockPresetFits(request.locks, only)) throw new Error(t("锁定方案无效"));
+      if (!lockPresetFits(request.locks)) throw new Error(t("锁定方案无效"));
       for (const { section, id, value } of request.locks) validateLockTarget(section, id, value);
-      if (only) {
-        for (const [key, entry] of locked) {
-          if (only.includes(entry.section)) locked.delete(key);
-        }
-      } else locked.clear();
+      locked.clear();
       for (const entry of request.locks) await run({ ...entry, action: "lock", enabled: true });
       return {};
     }

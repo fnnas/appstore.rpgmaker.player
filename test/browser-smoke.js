@@ -15,7 +15,6 @@ const state = path.join(root, "state");
 const sampleFont = process.env.RPG_TEST_FONT;
 const mzCompressed = JSON.stringify(deflateSync(Buffer.from('{"gold":20}'), { level: 1 }).toString("latin1"));
 const toolFixtures = `
-if (globalThis.fixtureMCenterPhases) fixtureMCenterPhases.push('game');
 var Bitmap = class {
   drawText(text) { return text; }
   measureTextWidth(text) { return text.length; }
@@ -547,7 +546,7 @@ window.addEventListener("load", () => {
       delete globalThis.Scene_Title;
     });
   };
-  const checkTools = async traceFixture => {
+  const checkTools = async () => {
     const runner = await (await page.locator("iframe").elementHandle()).contentFrame();
     await checkTitleTools(runner);
     await page.locator("iframe").focus();
@@ -672,57 +671,11 @@ window.addEventListener("load", () => {
     await tools.getByRole("button", { name: "恢复锁定方案" }).click();
     await tools.getByText("已锁定 1 项", { exact: true }).waitFor();
     assert.equal(await runner.evaluate(() => { $gameParty.gainGold(-10); return $gameParty.gold(); }), 345);
-    await tools.getByText("MTool 锁定文件", { exact: true }).click();
-    const nativeLocks = (name, value) => ({ name, mimeType: "application/json", buffer: Buffer.from(JSON.stringify(value)) });
-    const importLocks = tools.getByRole("button", { name: "一并导入 MTool 锁定", exact: true });
-    const pickLocks = tools.getByLabel("MTool 变量和开关锁定文件");
-    await pickLocks.setInputFiles([
-      nativeLocks("varLock.json", [{ id: 1, lockVal: 12, LockIdFSave: 1 }]),
-      nativeLocks("swLock.json", [{ id: 1, lockVal: false, LockIdFSave: 1 }])
-    ]);
-    page.once("dialog", dialog => dialog.accept());
-    await importLocks.click();
-    await tools.getByText("已锁定 3 项", { exact: true }).waitFor();
-    assert.deepEqual(await runner.evaluate(() => {
-      $gameParty.gainGold(5);
-      $gameVariables.setValue(1, 99);
-      $gameSwitches.setValue(1, true);
-      return [$gameParty.gold(), $gameVariables.value(1), $gameSwitches.value(1)];
-    }), [345, 12, false]);
-    const archiveDownload = page.waitForEvent("download");
-    await tools.getByRole("button", { name: "导出 MTool 锁定 ZIP", exact: true }).click();
-    const lockArchive = await archiveDownload;
-    assert.equal(lockArchive.suggestedFilename(), "MTool-locks.zip");
-    await put(traceFixture, "varLock.json", "[]");
-    await put(traceFixture, "swLock.json", '[{"id":1,"lockVal":true,"LockIdFSave":1}]');
-    const attached = tools.getByRole("button", { name: "读取附带的 MTool 锁定", exact: true });
-    page.once("dialog", dialog => dialog.accept());
-    await attached.click();
-    await tools.getByText("已锁定 2 项", { exact: true }).waitFor();
-    assert.equal(await runner.evaluate(() => { $gameSwitches.setValue(1, false); return $gameSwitches.value(1); }), true);
-    await pickLocks.setInputFiles({ name: lockArchive.suggestedFilename(), mimeType: "application/zip",
-      buffer: await readFile(await lockArchive.path()) });
-    page.once("dialog", dialog => dialog.accept());
-    await importLocks.click();
-    await tools.getByText("已锁定 3 项", { exact: true }).waitFor();
-    assert.deepEqual(await runner.evaluate(() => {
-      $gameParty.gainGold(5);
-      $gameVariables.setValue(1, 99);
-      $gameSwitches.setValue(1, true);
-      return [$gameParty.gold(), $gameVariables.value(1), $gameSwitches.value(1)];
-    }), [345, 12, false]);
-    page.once("dialog", dialog => dialog.accept());
-    await attached.click();
-    await tools.getByText("已锁定 2 项", { exact: true }).waitFor();
     await selectTool("变量");
     const variableTable = tools.getByRole("table", { name: "变量", exact: true });
     await variableTable.waitFor();
     assert.deepEqual(await variableTable.getByRole("columnheader").allTextContents(), ["锁定", "名称", "值"]);
     await tools.getByRole("button", { name: "变量", pressed: true }).waitFor();
-    const toolbar = tools.locator("#tools-toolbar");
-    await toolbar.getByRole("textbox", { name: "搜索" }).waitFor();
-    await toolbar.getByRole("button", { name: "保存锁定状态", exact: true }).waitFor();
-    await toolbar.getByRole("button", { name: "读取锁定状态", exact: true }).waitFor();
     const variable = variableTable.getByLabel("当前值");
     await variable.fill("76");
     await variable.press("Enter");
@@ -734,18 +687,6 @@ window.addEventListener("load", () => {
     await variable.press("Escape");
     assert.equal(await variable.inputValue(), "99999");
     assert.equal(await runner.evaluate(() => $gameVariables.value(1)), 99999);
-    const openLockFile = page.waitForEvent("filechooser");
-    await toolbar.getByRole("button", { name: "读取锁定状态", exact: true }).click();
-    const lockChooser = await openLockFile;
-    page.once("dialog", dialog => dialog.accept());
-    await lockChooser.setFiles(nativeLocks("varLock.json", [{ id: 1, lockVal: 29, LockIdFSave: 1 }]));
-    await runner.waitForFunction(() => $gameVariables.value(1) === 29);
-    await variableTable.locator(".tool-value-locked").waitFor();
-    const saveLockFile = page.waitForEvent("download");
-    await toolbar.getByRole("button", { name: "保存锁定状态", exact: true }).click();
-    const exportedLock = await saveLockFile;
-    assert.equal(exportedLock.suggestedFilename(), "varLock.json");
-    assert.deepEqual(JSON.parse(await readFile(await exportedLock.path(), "utf8")), [{ id: 1, lockVal: 29, LockIdFSave: 1 }]);
     await selectTool("开关");
     const gameSwitch = tools.getByRole("table", { name: "开关", exact: true }).getByLabel("当前值").first();
     await gameSwitch.uncheck();
@@ -1148,90 +1089,10 @@ window.addEventListener("load", () => {
     assert.equal(report.suggestedFilename(), "translation-issues.json");
     assert.deepEqual(JSON.parse(await readFile(await report.path(), "utf8"))
       .map(({ text, translated }) => [text, translated]), [["Hello", "你好"]]);
-    await selectTool("MCenter");
-    const center = tools.locator("details").filter({ has: page.getByText("MCenter 合集", { exact: true }) });
-    await center.getByText("尚未选择合集。").waitFor();
-    await center.getByLabel("MCenter 合集 JSON").setInputFiles({
-      name: "CollData.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
-        101: { id: 101, type: "coll", name: "我的合集", data: [-1, 102] },
-        102: { id: 102, type: "trs", name: "修正你好", data: [["Hello", "你好", "早上好"]] },
-        103: { id: 103, type: "script", name: "游戏内标记", data: "//@Evalv8\nwindow.mcenterMarker = 'game iframe';" }
-      }))
-    });
-    await center.getByRole("button", { name: "预览上传的合集" }).click();
-    await center.getByText(/待导入/).waitFor();
-    assert.equal(await center.getByRole("checkbox", { name: "我的合集 · #101" }).isChecked(), true);
-    await center.getByRole("button", { name: "应用合集所选条目" }).click();
-    await center.getByText(/已启用 1 条翻译修正/).waitFor();
-    assert.equal(await center.getByRole("button", { name: "运行脚本" }).count(), 0);
-    await runner.waitForFunction(() => {
-      const message = new Game_Message();
-      message.add("Hello");
-      return message.allText() === "早上好";
-    });
-    await center.getByRole("checkbox", { name: "游戏内标记 · #103" }).check();
-    await center.getByRole("button", { name: "应用合集所选条目" }).click();
-    await center.getByRole("button", { name: "运行脚本" }).click();
-    await center.getByText("已运行脚本 · 游戏内标记", { exact: true }).waitFor();
-    assert.equal(await runner.evaluate(() => window.mcenterMarker), "game iframe");
-    assert.equal(await page.evaluate(() => window.mcenterMarker), undefined);
-    const installed = center.getByLabel("已安装合集");
-    await center.getByLabel("MCenter 合集 JSON").setInputFiles({
-      name: "later.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
-        104: { id: 104, type: "trs", name: "加一项", data: [["", "早上好", "欢迎"]] }
-      }))
-    });
-    await center.getByRole("button", { name: "预览上传的合集" }).click();
-    await center.getByText(/later\.json.*待导入/).waitFor();
-    await center.getByRole("button", { name: "应用合集所选条目" }).click();
-    await installed.getByRole("option", { name: "later.json" }).waitFor({ state: "attached" });
-    await installed.selectOption({ label: "later.json" });
-    await center.getByRole("button", { name: "卸载 MCenter 合集" }).click();
-    await installed.getByRole("option", { name: "later.json" }).waitFor({ state: "detached" });
-    await center.getByRole("button", { name: "卸载 MCenter 合集" }).click();
-    await center.getByText("尚未选择合集。").waitFor();
-    await center.getByLabel("合集范围").selectOption("shared");
-    await center.getByLabel("自动加载游戏自带的合集修正").waitFor({ state: "hidden" });
-    await center.getByLabel("合集范围").selectOption("game");
-    await center.getByLabel("自动加载游戏自带的合集修正").waitFor({ state: "visible" });
-    await center.getByRole("button", { name: "新建游戏内脚本" }).click();
-    const scriptEditor = center.locator("details").filter({ has: page.getByText("游戏内脚本编辑器", { exact: true }) });
-    await scriptEditor.getByLabel("脚本名称").fill("本地测试脚本");
-    await scriptEditor.getByLabel("脚本源码").fill("window.mcenterLocalMarker = 'local';");
-    await scriptEditor.getByRole("button", { name: "保存本地脚本" }).click();
-    await scriptEditor.getByText("已保存到本地合集。").waitFor();
-    const deferSource = async route => {
-      const body = route.request().postDataJSON();
-      if (body?.action !== "source") return route.continue();
-      const response = await route.fetch();
-      await new Promise(resolve => setTimeout(resolve, 300));
-      await route.fulfill({ response });
-    };
-    await page.route("**/api/game/*/mcenter", deferSource);
-    await center.getByRole("button", { name: "编辑脚本" }).click();
-    assert.equal(await scriptEditor.getByLabel("脚本源码").isDisabled(), true);
-    await scriptEditor.getByLabel("脚本源码").fill("window.mcenterLocalMarker = 'edited';");
-    await scriptEditor.getByRole("button", { name: "保存本地脚本" }).click();
-    await scriptEditor.getByText("已保存到本地合集。").waitFor();
-    await page.unroute("**/api/game/*/mcenter", deferSource);
-    await center.getByRole("button", { name: "查看脚本" }).click();
-    await scriptEditor.getByRole("button", { name: "复制为本地脚本" }).click();
-    assert.equal(await scriptEditor.getByLabel("脚本名称").inputValue(), "本地测试脚本 副本");
-    assert.equal(await scriptEditor.getByLabel("脚本源码").inputValue(), "window.mcenterLocalMarker = 'edited';");
-    await center.getByRole("button", { name: "新建本地合集" }).click();
-    const collectionEditor = center.locator("details").filter({ has: page.getByText("本地合集编辑器", { exact: true }) });
-    await collectionEditor.getByLabel("本地合集名称").fill("本地组合测试");
-    await collectionEditor.getByRole("checkbox", { name: "本地测试脚本", exact: true }).check();
-    await collectionEditor.getByRole("button", { name: "保存本地合集" }).click();
-    await collectionEditor.getByText("已保存本地合集。").waitFor();
-    await center.getByRole("button", { name: "卸载 MCenter 合集" }).click();
-    await center.getByLabel("已安装合集").getByRole("option", { name: "本地组合测试" }).waitFor({ state: "detached" });
-    await center.getByRole("button", { name: "卸载 MCenter 合集" }).click();
-    await center.getByText("尚未选择合集。").waitFor();
     await selectTool("翻译词表");
     const rules = tools.locator("details").filter({ hasText: "运行时翻译修正" });
     await rules.getByText("运行时翻译修正", { exact: true }).click();
-    await rules.getByLabel("MTool 规则 CSV").setInputFiles({
+    await rules.getByLabel("翻译修正规则 CSV").setInputFiles({
       name: "translate-fix.csv", mimeType: "text/csv", buffer: Buffer.from("A,B,C\r\n/H[ae]llo/i,/你(好)/g,您$1")
     });
     await rules.getByRole("button", { name: "导入 CSV" }).click();
@@ -1244,13 +1105,6 @@ window.addEventListener("load", () => {
     await rules.locator(".translation-rule-result").getByText("\\C[1]您好\\!", { exact: true }).waitFor();
     await rules.getByText("逐条试算", { exact: true }).click();
     await rules.getByText("游戏库第 1 条 · 已替换", { exact: true }).waitFor();
-    await put(traceFixture, "CollData.json", JSON.stringify({
-      501: { type: "trs", name: "试算测试合集", data: [["No match", "你好", "其他文字"]] }
-    }));
-    await rules.getByLabel("包含已启用的 MCenter 修正").check();
-    await rules.getByRole("button", { name: "查看修正结果" }).click();
-    await rules.getByLabel("显示未替换的规则").check();
-    await rules.getByText("游戏自带 · CollData.json · 试算测试合集 · #501 中第 1 条可用规则", { exact: true }).waitFor();
     await page.evaluate(() => {
       Object.defineProperty(navigator, "clipboard", {
         configurable: true, value: { async writeText(value) { globalThis.fixtureCopiedTrace = value; } }
@@ -1258,8 +1112,7 @@ window.addEventListener("load", () => {
     });
     await rules.getByRole("button", { name: "复制试算详情" }).click();
     await rules.getByText("已复制试算详情。").waitFor();
-    assert.match(await page.evaluate(() => globalThis.fixtureCopiedTrace), /试算测试合集[\s\S]*查找 \/你\(好\)\/g → 您\$1/u);
-    await rm(path.join(traceFixture, "CollData.json"));
+    assert.match(await page.evaluate(() => globalThis.fixtureCopiedTrace), /游戏库第 1 条[\s\S]*查找 \/你\(好\)\/g → 您\$1/u);
     await rules.getByRole("button", { name: "保存修正规则" }).click();
     await rules.getByText("已保存翻译修正规则。").waitFor();
     assert.equal(await runner.evaluate(() => {
@@ -1426,7 +1279,7 @@ window.addEventListener("load", () => {
   await checkTouch();
   await checkFit();
   await checkDialoguePanel();
-  await checkTools(mv);
+  await checkTools();
   await frame.getByRole("button", { name: "Save" }).click();
   await frame.locator("body[data-saved]").waitFor();
   assert.equal(await frame.locator("body").getAttribute("data-saved"), "true", await page.locator("#status").textContent());
@@ -1478,7 +1331,7 @@ window.addEventListener("load", () => {
   await checkControls();
   await checkTouch(true);
   await checkFit();
-  await checkTools(path.join(mz, "web"));
+  await checkTools();
   await page.getByRole("button", { name: "游戏工具", exact: true }).click();
   await selectTool(null, "console");
   const scriptBox = page.getByLabel("游戏 JavaScript", { exact: true });
@@ -1511,28 +1364,6 @@ window.addEventListener("load", () => {
   const postGame = (action, body) => fetch(`${gameRoute}/${action}`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body)
   });
-  const phaseDrafts = [
-    { name: "Before scripts", timing: "preload", body: "window.fixtureMCenterPhases = ['preload'];" },
-    { name: "After scripts", timing: "ready", body: "window.fixtureMCenterPhases.push('ready');" }
-  ];
-  const phaseBundles = [];
-  for (const draft of phaseDrafts) {
-    const response = await postGame("mcenter", { ...draft, action: "save-script", autoLoad: true });
-    assert.equal(response.status, 200);
-    const { bundle } = await response.json();
-    phaseBundles.push(bundle.id);
-    assert.equal((await postGame("mcenter", { action: "select", expected: bundle.id,
-      selected: [], scripts: bundle.roots })).status, 200);
-  }
-  await clickPlay("MZ fixture");
-  await frame.locator("body[data-ready=true]").waitFor();
-  const phaseRunner = await (await page.locator("iframe").elementHandle()).contentFrame();
-  assert.deepEqual(await phaseRunner.evaluate(() => window.fixtureMCenterPhases), ["preload", "game", "ready"]);
-  assert.equal(await page.evaluate(() => window.fixtureMCenterPhases), undefined);
-  await page.getByRole("button", { name: "返回游戏库" }).click();
-  for (const expected of phaseBundles) {
-    assert.equal((await postGame("mcenter", { action: "clear", expected })).status, 200);
-  }
   const cacheProfile = { provider: "device", source: "ja", target: "zh" };
   const cached = await (await postGame("translation-cache", { ...cacheProfile, action: "lookup", texts: [] })).json();
   assert.equal((await postGame("translation-cache", { ...cacheProfile, action: "store", generation: cached.generation,
@@ -1701,48 +1532,7 @@ window.addEventListener("load", () => {
   await editManager.getByText(/已恢复 \d+ 条本地译文。/).waitFor();
   const restoredTerms = await fetch(`${origin}${PREFIX}/api/game/${game.id}/translations`).then(response => response.json());
   assert.equal(new Map(restoredTerms.entries).get("Batch line 204"), "译：Batch line 204");
-  const autoCenter = dataTools.locator("details").filter({ has: page.getByText("MCenter 合集", { exact: true }) });
-  await autoCenter.getByText("MCenter 合集", { exact: true }).click();
-  await autoCenter.getByText("尚未选择合集。").waitFor();
-  const bundled = value => JSON.stringify({
-    20: { type: "trs", name: "随游戏修正", data: [["", "原译", value]] },
-    21: { type: "script", name: "随游戏脚本", data: `//@Evalv8 @AutoLoad\nwindow.bundledValue=${JSON.stringify(value)};` }
-  });
-  await put(mz, "web/CollData.json", bundled("一版"));
-  await autoCenter.getByRole("button", { name: "读取游戏目录合集" }).click();
-  await autoCenter.getByRole("checkbox", { name: "随游戏脚本 · #21" }).check();
-  await autoCenter.getByRole("button", { name: "应用合集所选条目" }).click();
-  await autoCenter.getByText(/已选择 1 个游戏内脚本/).waitFor();
-  await put(mz, "web/CollData.json", bundled("二版"));
-  await autoCenter.getByRole("button", { name: "检查合集更新" }).click();
-  await autoCenter.getByText(/发现新版本，待应用/).waitFor();
-  assert.equal(await autoCenter.getByRole("checkbox", { name: "随游戏脚本 · #21" }).isChecked(), false);
-  await autoCenter.getByRole("button", { name: "应用合集所选条目" }).click();
-  await autoCenter.getByText("由当前游戏已安装的合集管理。").waitFor();
-  await autoCenter.getByRole("button", { name: "卸载 MCenter 合集" }).click();
-  await autoCenter.getByText("尚未选择合集。").waitFor();
-  await rm(path.join(mz, "web", "CollData.json"));
-  await autoCenter.getByLabel("MCenter 合集 JSON").setInputFiles({
-    name: "CollData.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
-      201: { id: 201, type: "script", name: "启动标记", data: "//@Evalv8 @AutoLoad\nwindow.mcenterAutoMarker = Boolean(window.SceneManager);" },
-      202: { id: 202, type: "script", name: "启动桥接标记",
-        data: "//@AutoLoad\n(async () => { window.mcenterBridgeResult = await v8Eval('({ value: 7 })'); alert('桥接返回值 ' + window.mcenterBridgeResult.value); })()" }
-    }))
-  });
-  await autoCenter.getByRole("button", { name: "预览上传的合集" }).click();
-  await autoCenter.getByRole("checkbox", { name: "启动标记 · #201" }).check();
-  await autoCenter.getByRole("checkbox", { name: "启动桥接标记 · #202" }).check();
-  await autoCenter.getByRole("button", { name: "应用合集所选条目" }).click();
-  await autoCenter.getByText(/已选择 2 个游戏内脚本/).waitFor();
   await dataTools.getByRole("button", { name: "关闭", exact: true }).click();
-  await clickPlay("MZ fixture");
-  await frame.locator('body[data-restored="true"]').waitFor();
-  const autoRunner = await (await page.locator("iframe").elementHandle()).contentFrame();
-  assert.equal(await autoRunner.evaluate(() => window.mcenterAutoMarker), true);
-  await autoRunner.waitForFunction(() => window.mcenterBridgeResult?.value === 7);
-  await page.getByText(/桥接返回值 7/).waitFor();
-  assert.equal(await page.evaluate(() => window.mcenterBridgeResult), undefined);
-  await page.getByRole("button", { name: "返回游戏库" }).click();
   await mzCard.getByRole("button", { name: "游戏设置" }).click();
   const mappingSettings = page.locator("#game-settings");
   await mappingSettings.getByText("键盘与手柄映射", { exact: true }).click();
@@ -1761,112 +1551,47 @@ window.addEventListener("load", () => {
   await checkFont(false);
   await checkControls(false);
   await page.getByRole("button", { name: "返回游戏库" }).click();
-  await put(mz, "prefs/ManualTransFile.json", JSON.stringify({
-    "MTool_Meta_DO_NOT_REMOVE_fixture": { engine: "MZ", flags: ["round-trip"] },
-    "Batch line 204": "已有译文"
-  }));
-  await put(mz, "lastLoadedTrsFile", "prefs\\ManualTransFile.json");
-  await mzCard.getByRole("button", { name: "存档与翻译" }).click();
-  await dataTools.getByRole("button", { name: "沿用 MTool 词表", exact: true }).click();
-  await dataTools.getByText("当前文件：ManualTransFile.json", { exact: true }).waitFor();
-  await dataTools.getByText("导出 MTool 待译文件", { exact: true }).click();
-  for (const [label, expectedValue] of [["导出待译原文", "Batch line 204"], ["导出带译文的原文", "已有译文"],
-    ["导出已应用修正的词表", "已有译文"]]) {
-    const download = page.waitForEvent("download");
-    await dataTools.getByRole("button", { name: label, exact: true }).click();
-    const output = await download;
-    assert.equal(output.suggestedFilename(), "ManualTransFile.json");
-    const exported = JSON.parse(await readFile(await output.path(), "utf8"));
-    assert.deepEqual(exported.MTool_Meta_DO_NOT_REMOVE_fixture, { engine: "MZ", flags: ["round-trip"] });
-    assert.equal(exported["Batch line 204"], expectedValue);
+  for (const [engine, directory, card, original] of [
+    ["MV", mv, mvCard, "Hello"], ["MZ", mz, mzCard, "Batch line 204"]
+  ]) {
+    const ordinary = { [original]: "\\C[2]普通译文\\!" };
+    const metadata = { engine, flags: ["round-trip"] };
+    const compatible = { MTool_Meta_DO_NOT_REMOVE_fixture: metadata, [original]: "\\C[2]已有译文\\!" };
+    await put(directory, "prefs/ManualTransFile.json", JSON.stringify(compatible));
+    await put(directory, "lastLoadedTrsFile", "prefs\\ManualTransFile.json");
+    await card.getByRole("button", { name: "存档与翻译" }).click();
+    const importDictionary = async (name, buffer) => {
+      await dataTools.getByLabel("翻译 JSON", { exact: true }).setInputFiles({ name, mimeType: "application/json", buffer });
+      await dataTools.getByRole("button", { name: "导入词表", exact: true }).click();
+      await dataTools.getByText(`当前文件：${name}`, { exact: true }).waitFor();
+    };
+    const downloadDictionary = async (label, name) => {
+      const pending = page.waitForEvent("download");
+      await dataTools.getByRole("button", { name: label, exact: true }).click();
+      const download = await pending;
+      assert.equal(download.suggestedFilename(), name);
+      return readFile(await download.path());
+    };
+    await importDictionary("普通词表.json", Buffer.from(JSON.stringify(ordinary)));
+    const native = await downloadDictionary("导出词表", "游戏翻译.json");
+    assert.deepEqual(JSON.parse(native), ordinary);
+    await importDictionary("游戏翻译.json", native);
+    assert.deepEqual(JSON.parse(await downloadDictionary("导出词表", "游戏翻译.json")), ordinary);
+
+    await dataTools.getByRole("button", { name: "沿用 MTool 词表", exact: true }).click();
+    await dataTools.getByText("当前文件：ManualTransFile.json", { exact: true }).waitFor();
+    await dataTools.getByText("导出 MTool 兼容词表", { exact: true }).click();
+    for (const [label, expected] of [["导出待译原文", original], ["导出带译文的原文", compatible[original]]]) {
+      const exported = JSON.parse(await downloadDictionary(label, "ManualTransFile.json"));
+      assert.deepEqual(exported.MTool_Meta_DO_NOT_REMOVE_fixture, metadata);
+      assert.equal(exported[original], expected);
+    }
+    const applied = await downloadDictionary("导出已应用修正的词表", "ManualTransFile.json");
+    assert.deepEqual(JSON.parse(applied), compatible);
+    await importDictionary("重新导入的词表.json", applied);
+    assert.deepEqual(JSON.parse(await downloadDictionary("导出已应用修正的词表", "ManualTransFile.json")), compatible);
+    await dataTools.getByRole("button", { name: "关闭", exact: true }).click();
   }
-  await dataTools.getByRole("button", { name: "关闭", exact: true }).click();
-  const glKey = "c51a294cd7161c7dd070acac69fd18fe";
-  await put(mz, `Tool/gameLib/${glKey}.gljson`, JSON.stringify({
-    libConf: { path: "D:\\legacy\\MZ\\Game.exe", libConfKey: glKey, title: "MZ fixture", titleUser: "MTool 导入测试",
-      tags: ["收藏"], comment: "测试备注\n待继续", added: 1700000000000, lastLaunchInLib: 1700003600000,
-      pic: `../gameLib/${glKey}_pic` }
-  }));
-  await put(mz, `Tool/gameLib/${glKey}_pic`, testPNG);
-  await mzCard.getByRole("button", { name: "游戏设置" }).click();
-  await page.getByText("名称、标签与备注", { exact: true }).click();
-  await page.getByText("导入 MTool 游戏资料", { exact: true }).click();
-  await page.getByRole("button", { name: "读取游戏附带的 MTool 游戏库", exact: true }).click();
-  const metadata = page.locator("#game-metadata-editor");
-  await metadata.getByRole("img", { name: "MTool 封面预览" }).waitFor();
-  await metadata.getByRole("button", { name: "填入游戏资料", exact: true }).click();
-  assert.equal(await metadata.getByLabel("显示名称").inputValue(), "MTool 导入测试");
-  assert.equal(await metadata.getByLabel("标签（每行一个）").inputValue(), "收藏");
-  assert.equal(await metadata.getByLabel("游戏备注").inputValue(), "测试备注\n待继续");
-  await metadata.getByText(/^首次游玩 · /).waitFor();
-  await metadata.getByText(/^最近游玩 · /).waitFor();
-  await metadata.getByRole("button", { name: "使用 MTool 封面", exact: true }).click();
-  await metadata.getByText("已使用 MTool 封面。", { exact: true }).waitFor();
-  const exportedMetadata = page.waitForEvent("download");
-  await metadata.getByRole("button", { name: "导出已保存的游戏资料", exact: true }).click();
-  const metadataArchive = await exportedMetadata;
-  assert.equal(metadataArchive.suggestedFilename(), `${glKey}-gameLib.zip`);
-  await metadata.getByLabel("MTool 游戏库文件").setInputFiles({
-    name: metadataArchive.suggestedFilename(), mimeType: "application/zip", buffer: await readFile(await metadataArchive.path())
-  });
-  await metadata.getByRole("button", { name: "读取上传的记录", exact: true }).click();
-  await metadata.locator('canvas[aria-label="MTool 封面预览"]').waitFor();
-  await page.locator("#game-settings-close").click();
-  await mzCard.waitFor();
-  await page.getByRole("button", { name: "导入 MTool 游戏库", exact: true }).click();
-  const bulk = page.locator("#mtool-library-batch");
-  await bulk.getByLabel("MTool 游戏库记录").setInputFiles([
-    { name: "fixture.gljson", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
-      libConf: { path: "D:\\legacy\\MV\\Game.exe", title: "MV fixture", tags: ["批量导入"] }
-    })) },
-    { name: "bad.gljson", mimeType: "application/json", buffer: Buffer.from("invalid") }
-  ]);
-  await bulk.getByRole("button", { name: "读取游戏库文件", exact: true }).click();
-  await bulk.getByText("已读取 1 份记录，跳过 1 份。", { exact: true }).waitFor();
-  await bulk.getByRole("button", { name: "导入所选游戏", exact: true }).click();
-  await page.getByText("已添加 0 款游戏，更新 1 款游戏的资料。", { exact: true }).waitFor();
-  await mvCard.getByText("批量导入", { exact: true }).waitFor();
-  const bulkCoverKey = "b51a294cd7161c7dd070acac69fd18fd";
-  await put(mv, `Tool/gameLib/${bulkCoverKey}.gljson`, JSON.stringify({
-    libConf: { path: "D:\\legacy\\MV\\Game.exe", title: "MV fixture", pic: `../gameLib/${bulkCoverKey}_pic` }
-  }));
-  await put(mv, `Tool/gameLib/${bulkCoverKey}_pic`, testPNG);
-  await page.route("**/api/mtool-library", async route => {
-    const body = route.request().postDataJSON();
-    if (body?.kind === "folder" && body.path === "/mock-picker") {
-      await route.continue({ postData: JSON.stringify({ ...body, path: mv }) });
-    } else await route.continue();
-  });
-  await page.getByRole("button", { name: "导入 MTool 游戏库", exact: true }).click();
-  await bulk.getByRole("button", { name: "从 NAS 选择游戏库目录", exact: true }).click();
-  const bulkCover = bulk.getByRole("checkbox", { name: "导入附带封面", exact: true });
-  await bulkCover.waitFor();
-  assert.equal(await bulkCover.isChecked(), true);
-  await bulkCover.uncheck();
-  await bulkCover.check();
-  await bulk.getByRole("button", { name: "导入所选游戏", exact: true }).click();
-  await page.getByText(/导入 1 张封面，跳过 0 张/).waitFor();
-  await mvCard.locator(".game-cover img").first().waitFor();
-  const importedCover = await page.request.get(`${origin}${PREFIX}/api/game/${await mvCard.getAttribute("data-game-id")}/cover`);
-  assert(importedCover.ok());
-  assert.deepEqual(await importedCover.body(), testPNG);
-  await page.unroute("**/api/mtool-library");
-  await page.getByRole("button", { name: "导入 MTool 游戏库", exact: true }).click();
-  await bulk.getByLabel("MTool 游戏库记录").setInputFiles([
-    { name: `${bulkCoverKey}.gljson`, mimeType: "application/json", buffer: Buffer.from(JSON.stringify({
-      libConf: { libConfKey: bulkCoverKey, path: "D:\\legacy\\MV\\Game.exe", title: "MV fixture",
-        pic: `../gameLib/${bulkCoverKey}_pic` }
-    })) },
-    { name: `${bulkCoverKey}_pic`, mimeType: "application/octet-stream", buffer: testPNG }
-  ]);
-  await bulk.getByRole("button", { name: "读取游戏库文件", exact: true }).click();
-  await bulk.getByText("已读取 1 份记录。", { exact: true }).waitFor();
-  assert(await bulkCover.isChecked());
-  const bulkExported = page.waitForEvent("download");
-  await bulk.getByRole("button", { name: "导出所选游戏资料", exact: true }).click();
-  assert.equal((await bulkExported).suggestedFilename(), "MTool-gameLib.zip");
-  await bulk.getByRole("button", { name: "导入所选游戏", exact: true }).click();
-  await page.getByText(/导入 0 张封面，跳过 1 张/).waitFor();
   await page.getByRole("button", { name: "存档备份库", exact: true }).click();
   const backupLibrary = page.locator("#backup-library-dialog");
   await backupLibrary.getByLabel("查找备份的游戏").fill("MZ fixture");
