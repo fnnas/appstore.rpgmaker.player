@@ -1,5 +1,5 @@
 // Uses the running game's own tile functions for autotiles, tables and shadows.
-export function createMapImageTools(game) {
+export function createMapImageTools(game, t = key => key) {
   const prototype = () => game.Tilemap?.prototype;
   const supports = map => {
     const area = map.width * map.height;
@@ -12,18 +12,18 @@ export function createMapImageTools(game) {
   async function waitForTilesets(sets) {
     const deadline = Date.now() + 6500;
     while (sets.some(bitmap => bitmap && !bitmap.isReady() && !bitmap.isError?.())) {
-      if (Date.now() >= deadline) throw new Error("图块加载超时，可以重试");
+      if (Date.now() >= deadline) throw new Error(t("图块加载超时，可以重试"));
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     return sets.map(bitmap => bitmap?.isReady() ? bitmap._image || bitmap.canvas : null);
   }
 
   async function render(map) {
-    if (!supports(map)) throw new Error("当前地图无法绘制图块");
+    if (!supports(map)) throw new Error(t("当前地图无法绘制图块"));
     const tileset = game.$dataTilesets[map.tilesetId];
     const sets = tileset.tilesetNames.slice(0, 9).map(name => name ? game.ImageManager.loadTileset(name) : null);
     const images = await waitForTilesets(sets);
-    if (!images.some(Boolean)) throw new Error("找不到该地图的图块图片");
+    if (!images.some(Boolean)) throw new Error(t("找不到该地图的图块图片"));
 
     const tileWidth = game.$gameMap?.tileWidth?.() || 48;
     const tileHeight = game.$gameMap?.tileHeight?.() || 48;
@@ -97,7 +97,7 @@ export function createMapImageTools(game) {
     lower.context.resetTransform();
     lower.context.drawImage(upper.canvas, 0, 0);
     return new Promise((resolve, reject) => lower.canvas.toBlob(
-      blob => blob ? resolve({ image: blob }) : reject(new Error("无法生成地图预览")), "image/png"
+      blob => blob ? resolve({ image: blob }) : reject(new Error(t("无法生成地图预览"))), "image/png"
     ));
   }
   return { supports, render };

@@ -1,4 +1,4 @@
-export function createGameDataSearch(game) {
+export function createGameDataSearch(game, t = key => key) {
   const roots = ["$gameParty", "$gameVariables", "$gameSwitches", "$gameSelfSwitches", "$gameActors",
     "$gamePlayer", "$gameMap", "$gameSystem", "$gameTimer", "$gameScreen"];
   const browserGlobals = new Set(Object.getOwnPropertyNames(game));
@@ -109,21 +109,21 @@ export function createGameDataSearch(game) {
     const offset = Number.isInteger(request.offset) && request.offset >= 0 ? request.offset : 0;
     let searchId = request.searchId ?? currentSearch;
     if (request.action === "data-search-new") {
-      if (searches.size >= 8) throw new Error("最多可同时保留 8 个搜索。");
+      if (searches.size >= 8) throw new Error(t("最多可同时保留 8 个搜索。"));
       searchId = ++searchSequence;
       searches.set(searchId, newSearch());
     }
     let search = searches.get(searchId);
-    if (!search) throw new Error("搜索已关闭。");
+    if (!search) throw new Error(t("搜索已关闭。"));
     if (request.action === "data-search-close") {
-      if (searches.size === 1) throw new Error("至少保留一个搜索。");
+      if (searches.size === 1) throw new Error(t("至少保留一个搜索。"));
       searches.delete(searchId);
       searchId = searches.keys().next().value;
       search = searches.get(searchId);
     }
     currentSearch = searchId;
     if (request.action === "data-search-start") {
-      if (typeof request.query !== "string" || request.query.length > 1000) throw new Error("请输入有效的搜索值。");
+      if (typeof request.query !== "string" || request.query.length > 1000) throw new Error(t("请输入有效的搜索值。"));
       search.query = request.query;
       search.exact = request.exact === true;
       search.plugins = request.plugins !== false;
@@ -132,7 +132,7 @@ export function createGameDataSearch(game) {
     } else if (request.action === "data-search-refine") {
       const { mode, query, exact } = request;
       if (!["match", "changed", "unchanged", "greater", "less"].includes(mode) ||
-          typeof query !== "string" || query.length > 1000) throw new Error("请选择有效的筛选条件。");
+          typeof query !== "string" || query.length > 1000) throw new Error(t("请选择有效的筛选条件。"));
       if (search.history.length >= 5) search.history.shift();
       search.history.push({ matches: search.matches, query: search.query, exact: search.exact });
       if (mode === "match") {
@@ -154,13 +154,13 @@ export function createGameDataSearch(game) {
       if (previous) Object.assign(search, previous);
     } else if (request.action === "data-search-set") {
       const entry = search.matches.find(item => item.id === request.id) || [...locks.values()].find(item => item.id === request.id);
-      if (!entry || !current(entry)) throw new Error("游戏数据已经变更，请重新搜索。");
+      if (!entry || !current(entry)) throw new Error(t("游戏数据已经变更，请重新搜索。"));
       const key = entry.path.join("\0");
       if (request.locked === false) { locks.delete(key); return {}; }
       const value = request.value;
-      if (typeof value !== entry.type || !scalar(value)) throw new Error("请输入与当前数据类型一致的值。");
-      if (request.locked && locks.size >= 120 && !locks.has(key)) throw new Error("本次游玩的锁定项目已达上限。");
-      if (!Reflect.defineProperty(entry.owner, entry.path.at(-1), { value })) throw new Error("该游戏数据不可写入。");
+      if (typeof value !== entry.type || !scalar(value)) throw new Error(t("请输入与当前数据类型一致的值。"));
+      if (request.locked && locks.size >= 120 && !locks.has(key)) throw new Error(t("本次游玩的锁定项目已达上限。"));
+      if (!Reflect.defineProperty(entry.owner, entry.path.at(-1), { value })) throw new Error(t("该游戏数据不可写入。"));
       if (request.locked) locks.set(key, { ...entry, value });
       else locks.delete(key);
       return {};

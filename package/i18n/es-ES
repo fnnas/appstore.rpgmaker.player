@@ -1,0 +1,8 @@
+[manifest]
+desc="Juega en el navegador a tus juegos de RPG Maker MV y MZ guardados en el NAS. Organiza tu biblioteca, guarda el progreso por cuenta del sistema, haz copias de seguridad y carga diccionarios de traducción. Incluye herramientas de mapas, inspección de eventos y asignación de mandos."
+
+[common]
+displayName="Biblioteca de RPG Maker"
+
+[entry]
+title="Biblioteca de RPG Maker"

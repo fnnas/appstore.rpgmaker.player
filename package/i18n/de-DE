@@ -1,0 +1,8 @@
+[manifest]
+desc="Spielen Sie RPG Maker MV- und MZ-Spiele von Ihrem NAS im Browser. Verwalten Sie Ihre Spielesammlung, speichern und sichern Sie Spielstände pro Systemkonto und laden Sie Übersetzungswörterbücher. Enthält Werkzeuge für Karten, Ereignisse und die Controllerbelegung."
+
+[common]
+displayName="RPG Maker Spielesammlung"
+
+[entry]
+title="RPG Maker Spielesammlung"

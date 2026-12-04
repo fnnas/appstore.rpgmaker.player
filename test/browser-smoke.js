@@ -267,7 +267,7 @@ window.addEventListener("load", () => {
     headless: true,
     args: ["--disable-gpu"]
   });
-  const page = await browser.newPage();
+  const page = await browser.newPage({ locale: "zh-CN" });
   page.setDefaultTimeout(10000);
   async function selectTool(label, extra) {
     if (extra) await page.getByLabel("更多工具", { exact: true }).selectOption(extra);
@@ -286,6 +286,15 @@ window.addEventListener("load", () => {
     } });
   });
   await page.route("**/icon.png", route => route.fulfill({ status: 204, body: "" }));
+  await page.route("**/trim-web-app.js", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `export default class {
+      isWeb = true; isStandaloneWeb = false;
+      async ready() {}
+      async getPlatformConfig() { return { language: "zh-CN" }; }
+      async pickUserFile() { return "/mock-picker"; }
+    }`
+  }));
   page.on("pageerror", error => console.warn(error));
   page.on("console", message => { if (message.type() === "error") console.warn(message.text()); });
   await page.goto(`${origin}${PREFIX}/`);
@@ -1822,14 +1831,6 @@ window.addEventListener("load", () => {
     libConf: { path: "D:\\legacy\\MV\\Game.exe", title: "MV fixture", pic: `../gameLib/${bulkCoverKey}_pic` }
   }));
   await put(mv, `Tool/gameLib/${bulkCoverKey}_pic`, testPNG);
-  await page.route("**/trim-web-app.js", route => route.fulfill({
-    contentType: "text/javascript",
-    body: `export default class {
-      isWeb = true; isStandaloneWeb = false;
-      async ready() {}
-      async pickUserFile() { return "/mock-picker"; }
-    }`
-  }));
   await page.route("**/api/mtool-library", async route => {
     const body = route.request().postDataJSON();
     if (body?.kind === "folder" && body.path === "/mock-picker") {
@@ -1837,7 +1838,7 @@ window.addEventListener("load", () => {
     } else await route.continue();
   });
   await page.getByRole("button", { name: "导入 MTool 游戏库", exact: true }).click();
-  await bulk.getByRole("button", { name: "从飞牛选游戏库目录", exact: true }).click();
+  await bulk.getByRole("button", { name: "从 NAS 选择游戏库目录", exact: true }).click();
   const bulkCover = bulk.getByRole("checkbox", { name: "导入附带封面", exact: true });
   await bulkCover.waitFor();
   assert.equal(await bulkCover.isChecked(), true);
@@ -1900,7 +1901,42 @@ window.addEventListener("load", () => {
   await page.locator("#settings-save").click();
   await page.getByRole("button", { name: "通过端口打开" }).waitFor({ state: "hidden" });
   await assert.rejects(fetch(`http://127.0.0.1:${port}${PREFIX}/`));
-  console.log("Chromium smoke passed: MV/MZ playback and storage, gateway ticket, optional HTTP start and stop.");
+
+  const languagePage = await browser.newPage({ locale: "de-DE" });
+  await languagePage.route("**/trim-web-app.js", route => route.fulfill({
+    contentType: "text/javascript",
+    body: `export default class {
+      isWeb = true;
+      isStandaloneWeb = !new URLSearchParams(location.search).has("host");
+      async ready() {}
+      async getPlatformConfig() { return { systemLanguage: "en_US" }; }
+      async $on(event, receive) { if (event === "os/language") window.setFixtureLanguage = receive; }
+      parseAppAuthCallback() { return {}; }
+    }`
+  }));
+  await languagePage.goto(`${origin}${PREFIX}/`);
+  await languagePage.getByRole("heading", { name: "Alle Spiele" }).waitFor();
+  assert.equal(await languagePage.locator("html").getAttribute("lang"), "de-DE");
+  await languagePage.goto(`${origin}${PREFIX}/callback?lang=fr-FR`);
+  await languagePage.getByText("Accès au dossier autorisé.", { exact: true }).waitFor();
+  assert.equal(await languagePage.locator("html").getAttribute("lang"), "fr-FR");
+  await languagePage.goto(`${origin}${PREFIX}/?host`);
+  await languagePage.getByRole("heading", { name: "All games" }).waitFor();
+  const card = languagePage.locator(".game").filter({ hasText: "MV fixture" });
+  await card.locator(".actions button").first().click();
+  const gameFrame = languagePage.frameLocator("#player iframe");
+  await gameFrame.locator("html[lang=en]").waitFor();
+  await gameFrame.locator("body[data-previous]").waitFor();
+  await languagePage.locator("#tools").click();
+  await languagePage.locator("#tools-tabs").getByRole("button", { name: "Items", exact: true }).click();
+  await languagePage.locator("#tools-search").fill("fixture");
+  await languagePage.evaluate(() => window.setFixtureLanguage("fr-FR"));
+  await gameFrame.locator("html[lang=fr-FR]").waitFor();
+  await languagePage.locator("#tools-tabs").getByRole("button", { name: "Objets", exact: true }).waitFor();
+  assert.equal(await languagePage.locator("#tools-search").inputValue(), "fixture");
+  await gameFrame.locator("body[data-previous]").waitFor();
+  await languagePage.close();
+  console.log("Chromium smoke passed: MV/MZ playback, saves, optional HTTP, browser locale, host language switch and authorization callback.");
 } finally {
   if (browser) await browser.close();
   if (server) server.kill();

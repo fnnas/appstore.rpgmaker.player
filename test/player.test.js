@@ -2128,7 +2128,7 @@ test("preserves explicitly approved preload timing through CollData export", asy
   expect((await start())[0]).toMatchObject({ id, autoLoad: true, timing: "preload" });
   expect((await request(route, { action: "run", expected: bundle.id, id })).status).toBe(400);
   const { objects } = await (await request(route, { action: "export", expected: bundle.id })).json();
-  expect(objects[id].data.split("\n")[0]).toBe("//@Evalv8 @FnOSPreload");
+  expect(objects[id].data.split("\n")[0]).toBe("//@Evalv8 @AppPreload");
   const source = { kind: "upload", name: "CollData.json", text: JSON.stringify(objects) };
   const imported = await (await request(route, { action: "inspect", source })).json();
   expect(imported.bundle.objects[0].timing).toBe("preload");

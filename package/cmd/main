@@ -50,7 +50,7 @@ start() {
     [[ -x "$bun" ]] || fail "Install the bunjs dependency in App Center."
     "$bun" -e 'process.exit(Bun.semver.satisfies(Bun.version, ">=1.3.9") ? 0 : 1)' ||
         fail "RPG Maker Game Library requires Bun 1.3.9 or later."
-    [[ -n "${TRIM_API_TOKEN:-}" ]] || fail "The fnOS file API token is missing."
+    [[ -n "${TRIM_API_TOKEN:-}" ]] || fail "The system file API token is missing."
     clear_socket
     cd -- "$app_dir"
     RPG_SOCKET="$socket" nohup "$bun" "$app_dir/server.js" </dev/null >>"$log" 2>&1 9>&- &

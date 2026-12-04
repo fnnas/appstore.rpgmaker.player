@@ -1,0 +1,8 @@
+[manifest]
+desc="Gioca nel browser ai titoli RPG Maker MV e MZ sul tuo NAS. Organizza la raccolta, salva i progressi per account di sistema, crea copie di sicurezza e carica dizionari di traduzione. Include strumenti per mappe, ispezione degli eventi e configurazione dei controller."
+
+[common]
+displayName="Raccolta RPG Maker"
+
+[entry]
+title="Raccolta RPG Maker"

@@ -1,2 +1,8 @@
 [manifest]
-desc="Play RPG Maker MV and MZ games from your NAS in a browser. Organize your library, keep saves per fnOS account, back up progress, and load translation dictionaries. Includes map, event inspection, and controller mapping tools."
+desc="Play RPG Maker MV and MZ games from your NAS in a browser. Organize your library, keep saves per system account, back up progress, and load translation dictionaries. Includes tools for maps, event inspection, and controller mapping."
+
+[common]
+displayName="RPG Maker Game Library"
+
+[entry]
+title="RPG Maker Game Library"

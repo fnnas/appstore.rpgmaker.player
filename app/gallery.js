@@ -1,5 +1,5 @@
 // Run inside the game iframe and only patch recognized recollection UI methods.
-export function createGalleryControls(engine) {
+export function createGalleryControls(engine, t = key => key) {
   const wrapped = new WeakSet();
   const recollectionLists = new WeakSet();
   let enabled = false;
@@ -56,7 +56,7 @@ export function createGalleryControls(engine) {
   return {
     status,
     set(value) {
-      if (typeof value !== "boolean" || !status().supported) throw new Error("当前游戏没有识别到支持的回想插件");
+      if (typeof value !== "boolean" || !status().supported) throw new Error(t("当前游戏没有识别到支持的回想插件"));
       if (enabled === value) return status();
       enabled = value;
       patch(standardList()?.prototype, "is_valid_picture", previous => function (index) {

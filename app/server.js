@@ -9,7 +9,7 @@ import { exportMToolLockArchive, mtoolLockArchiveLimit, readMToolLockArchive } f
 import { readMToolAutoSave, readMToolFontFamily, readMToolFontOffset } from "./mtool-preferences.js";
 import { createLockVariableTools, importMToolLocks, lockPresetFits, mtoolLockFiles, mtoolLockLimit } from "./public/mtool-locks.js";
 import { listMToolSaves, readMToolSave } from "./mtool-saves.js";
-import { fnosApi, gatewayUser, shareLocation, userScope } from "./fnos.js";
+import { platformFileApi, gatewayUser, shareLocation, userScope } from "./platform.js";
 import { createGalleryControls } from "./gallery.js";
 import { createGameDataSearch } from "./game-data-search.js";
 import { createGamepadMapping } from "./public/gamepad-mapping.js";
@@ -33,6 +33,7 @@ import { createTranslator } from "./translator.js";
 import { translationCacheRequest } from "./translation-cache.js";
 import { extractGameTerms } from "./translation-terms.js";
 import { createDialogueTextTools } from "./public/dialogue-text.js";
+import { formatMessage, supportedLocales } from "./public/locale.js";
 import { createMapImageTools } from "./map-image.js";
 import { createMapCache } from "./map-cache.js";
 import { createMapRoutePlanner } from "./map-route.js";
@@ -287,8 +288,10 @@ export function createHandler({
       const cookie = listener.redeem((await payload(request)).ticket);
       return Response.json({}, { headers: { ...security, "Set-Cookie": cookie } });
     }
-    const publicShell = !gateway && method === "GET" && ["/", "/open", "/style.css", "/shell.js", "/game-tools.js", "/gamepad-mapping.js", "/touch-layout.js", "/mtool-locks.js",
-      "/dialogue-text.js", "/translation-protection.js", "/translation-languages.js", "/mcenter-filters.js", "/icon.png"].includes(route);
+    const localeAsset = supportedLocales.find(locale => route === `/locales/${locale}.json`);
+    const publicShell = !gateway && method === "GET" && (localeAsset || ["/", "/open", "/style.css", "/shell.js", "/game-tools.js", "/gamepad-mapping.js", "/touch-layout.js", "/mtool-locks.js",
+      "/dialogue-text.js", "/translation-protection.js", "/translation-languages.js", "/mcenter-filters.js", "/icon.png",
+      "/locale.js", "/ui-language.js"].includes(route));
     const uid = gateway ? gatewayUser(request.headers) : publicShell ? null : listener.identity(request);
     const isAdmin = gateway && request.headers.get("x-trim-isadmin") === "true";
     if (method === "GET" && route === "/api/access") {
@@ -311,7 +314,7 @@ export function createHandler({
         "img-src blob: data:", "font-src blob: data:", "frame-src 'none'", "frame-ancestors 'self'",
         "worker-src blob:", "object-src 'none'", "form-action 'none'", "base-uri 'none'"
       ].join("; ");
-      const body = `${await regexEngine.text()}\n(() => {\nconst maxMCenterRules = ${maxMCenterRules};\n${createDialogueTextTools.toString()}\n${createPluginDialogueTools.toString()}\n${createMapImageTools.toString()}\n${createMapCache.toString()}\n${createMapRoutePlanner.toString()}\n${createGalleryControls.toString()}\n${createGameDataSearch.toString()}\n${createGamepadMapping.toString()}\n${createLockVariableTools.toString()}\n${lockPresetFits.toString()}\n${createMCenterTextFilters.toString()}\n${createPlayPresetValidator.toString()}\n${createTranslationRules.toString()}\n${createTranslationCorrections.toString()}\n${await runtimeTools.text()}\n${await runner.text()}\n})();`
+      const body = `${await regexEngine.text()}\n(() => {\nconst maxMCenterRules = ${maxMCenterRules};\n${formatMessage.toString()}\n${createDialogueTextTools.toString()}\n${createPluginDialogueTools.toString()}\n${createMapImageTools.toString()}\n${createMapCache.toString()}\n${createMapRoutePlanner.toString()}\n${createGalleryControls.toString()}\n${createGameDataSearch.toString()}\n${createGamepadMapping.toString()}\n${createLockVariableTools.toString()}\n${lockPresetFits.toString()}\n${createMCenterTextFilters.toString()}\n${createPlayPresetValidator.toString()}\n${createTranslationRules.toString()}\n${createTranslationCorrections.toString()}\n${await runtimeTools.text()}\n${await runner.text()}\n})();`
         .replaceAll(/<\/script/gi, "<\\/script");
       return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script nonce="${nonce}">${body}</script></body></html>`, {
         headers: { ...security, "Content-Type": TYPE.html, "Content-Security-Policy": csp }
@@ -322,13 +325,15 @@ export function createHandler({
       "/shell.js": "shell.js", "/game-tools.js": "game-tools.js", "/gamepad-mapping.js": "gamepad-mapping.js", "/touch-layout.js": "touch-layout.js", "/style.css": "style.css", "/trim-web-app.js": "trim-web-app.js",
       "/icon.png": "../ui/images/icon_64.png", "/dialogue-text.js": "dialogue-text.js",
       "/translation-protection.js": "translation-protection.js", "/translation-languages.js": "translation-languages.js",
-      "/mcenter-filters.js": "mcenter-filters.js", "/mtool-locks.js": "mtool-locks.js"
+      "/mcenter-filters.js": "mcenter-filters.js", "/mtool-locks.js": "mtool-locks.js",
+      "/locale.js": "locale.js", "/ui-language.js": "ui-language.js"
     };
-    if (method === "GET" && Object.hasOwn(staticFiles, route)) {
-      const file = Bun.file(path.join(publicDir, staticFiles[route]));
+    const staticFile = localeAsset ? `locales/${localeAsset}.json` : Object.hasOwn(staticFiles, route) ? staticFiles[route] : null;
+    if (method === "GET" && staticFile) {
+      const file = Bun.file(path.join(publicDir, staticFile));
       if (!await file.exists()) throw new AppError("route", 404);
       return new Response(file, {
-        headers: { ...security, "Content-Type": TYPE[path.extname(staticFiles[route]).slice(1)], "Content-Security-Policy": shellPolicy }
+        headers: { ...security, "Content-Type": TYPE[path.extname(staticFile).slice(1)], "Content-Security-Policy": shellPolicy }
       });
     }
     if (method === "GET" && route === "/api/library") {
@@ -1229,13 +1234,13 @@ if (import.meta.main) {
     catch { console.warn("Invalid translation service configuration"); }
   }
   const options = {
-    games, state: share, api: fnosApi(process.env.TRIM_API_TOKEN), access: () => listener, store: createStore(share), translator
+    games, state: share, api: platformFileApi(process.env.TRIM_API_TOKEN), access: () => listener, store: createStore(share), translator
   };
   const direct = createHandler({ ...options, gateway: false });
   const listener = createListener(path.join(state, ".listener.json"), direct, PREFIX);
   const server = Bun.serve({ unix: socket, maxRequestBodySize: nativeZipLimit,
     fetch: createHandler(options) });
-  // Keep the socket accessible to fnOS' gateway. The installation directory and
+  // Keep the socket accessible to the system gateway. The installation directory and
   // gateway service identity remain the access boundary.
   await chmod(socket, 0o660);
   await listener.restore();

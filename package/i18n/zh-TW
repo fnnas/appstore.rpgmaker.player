@@ -1,2 +1,8 @@
 [manifest]
-desc="在瀏覽器遊玩 NAS 上的 RPG Maker MV 和 MZ 遊戲。支援整理遊戲庫、依飛牛帳號儲存進度、備份存檔及載入翻譯詞表。內建地圖、事件檢視和手把按鍵對應工具。"
+desc="在瀏覽器遊玩 NAS 上的 RPG Maker MV 與 MZ 遊戲。整理遊戲庫，依系統帳號儲存進度，備份存檔並載入翻譯詞表。內建地圖檢視、事件檢查與手把按鍵對應工具。"
+
+[common]
+displayName="RPG Maker 遊戲庫"
+
+[entry]
+title="RPG Maker 遊戲庫"

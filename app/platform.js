@@ -8,7 +8,7 @@ export function gatewayUser(headers) {
   return Number(uid);
 }
 
-export function fnosApi(token, socket = "/var/run/trim_open_gateway_apiscope.socket") {
+export function platformFileApi(token, socket = "/var/run/trim_open_gateway_apiscope.socket") {
   return async (method, data) => {
     try {
       if (!token) throw new Error("missing token");
@@ -23,7 +23,7 @@ export function fnosApi(token, socket = "/var/run/trim_open_gateway_apiscope.soc
       if (!response.ok || payload.code !== 0) throw new Error("api response");
       return payload.data;
     } catch {
-      throw new AppError("fnos-api", 503);
+      throw new AppError("platform-files", 503);
     }
   };
 }
@@ -37,7 +37,7 @@ export function userScope(api, uid, games, state) {
   async function load() {
     if (!grants) {
       const result = await api("getUserAccessibleFolders", { uid });
-      if (!Array.isArray(result?.paths)) throw new AppError("fnos-api", 503);
+      if (!Array.isArray(result?.paths)) throw new AppError("platform-files", 503);
       grants = [games];
       for (const raw of result.paths) {
         try { grants.push(absolute(raw)); } catch { /* ignore unusable grants */ }
@@ -50,7 +50,7 @@ export function userScope(api, uid, games, state) {
     if (!contains(file)) return false;
     if (!permitted.has(file)) {
       const rows = await api("checkUserACL", { uid, path: [file] });
-      if (!Array.isArray(rows)) throw new AppError("fnos-api", 503);
+      if (!Array.isArray(rows)) throw new AppError("platform-files", 503);
       permitted.set(file, rows.some(row => row?.path === file && row.readable === true));
     }
     return permitted.get(file);

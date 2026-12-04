@@ -126,7 +126,7 @@ export function parseMCenter(text, engine, validate) {
       const command = !direct && /^\s*tEnv\.MVClass\.MvMain\.instance\.pushScene\(\s*(['"])Scene_(Save|Load)\1\s*\)\s*;?\s*$/.exec(uncommented);
       const filter = !direct && !bridge && !command &&
         /\btEnv\.(?:Impl\.Translate\.instance\.getStrings|procTrsStrings)\s*=\s*(?:async\s+)?function\b/.test(uncommented);
-      const preload = tokens.has("@fnospreload");
+      const preload = tokens.has("@apppreload") || tokens.has("@fnospreload");
       inspected.autoLoad = disableLinked || (!command && !dialogue && !speed && (tokens.has("@autoload") || preload));
       if (!compatible) inspected.scriptStatus = "engine";
       else if ((!direct && !bridge && !command && !filter && !speed && !plugin && !hybrid && !disableLinked) ||
@@ -269,7 +269,7 @@ export function createLocalMCenterScript(input, id, engine, validate) {
     throw new AppError("mcenter-script");
   }
   const direct = !input.mode || input.mode === "direct";
-  const header = `//${direct ? "@Evalv8" : ""}${preload ? " @FnOSPreload" : input.autoLoad ? " @AutoLoad" : ""}`;
+  const header = `//${direct ? "@Evalv8" : ""}${preload ? " @AppPreload" : input.autoLoad ? " @AutoLoad" : ""}`;
   const source = { [id]: { id: Number(id), type: "script", name, gameengine: `RPG Maker ${engine}`,
     data: ["command", "dialogue", "speed", "plugin", "hybrid", "disable-linked", "keymapper", "quick-save"].includes(input.mode) ? input.body : `${header}\n${input.body}` } };
   const bundle = parseMCenter(JSON.stringify(source), engine, validate);

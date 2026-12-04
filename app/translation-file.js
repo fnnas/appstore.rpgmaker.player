@@ -111,7 +111,7 @@ export async function findMToolTranslationSource(game, scope) {
       } catch { continue; }
       if (!/\.json$/i.test(relative) || /[\x00-\x1f]/.test(relative)) continue;
       const value = relative.replaceAll("\\", path.sep);
-      // A copied Windows path must not be treated as a relative name on fnOS.
+      // A copied Windows path must not be treated as a relative name on the NAS.
       if (path.win32.isAbsolute(relative) && !path.isAbsolute(value)) continue;
       const file = path.isAbsolute(value) ? path.normalize(value) : path.resolve(directory, value);
       if (path.relative(directory, file).includes(":") ||

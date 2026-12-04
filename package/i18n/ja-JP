@@ -1,0 +1,8 @@
+[manifest]
+desc="NAS に置きたる RPG Maker MV・MZ の遊戲をブラウザにて遊ぶための道具にて候。遊戲目錄の整理、使用者ごとの進行の保存、豫備の寫しの作成、譯語集の讀込みを致し得候。地圖と催事の檢分、操縱器のキー割當にも對應し候。"
+
+[common]
+displayName="RPG Maker 遊戲目錄"
+
+[entry]
+title="RPG Maker 遊戲目錄"

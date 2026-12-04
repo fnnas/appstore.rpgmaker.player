@@ -1,6 +1,6 @@
 appname=appstore.rpgmaker.player
 version=0.1.228
-display_name=RPG Maker 游戏库
+display_name=${common.displayName}
 desc=${manifest.desc}
 platform=all
 source=thirdparty
@@ -13,6 +13,4 @@ ctl_stop=true
 checkport=false
 disable_authorization_path=false
 maintainer="GreenDamTan"
-maintainer_url="https://github.com/fnnas/appstore.rpgmaker.player"
 distributor="GreenDamTan"
-distributor_url="https://github.com/fnnas/appstore.rpgmaker.player"

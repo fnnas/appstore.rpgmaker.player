@@ -1,5 +1,6 @@
 function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTranslation, requestPanel,
-    initialAutosave, fontFamily, routeNotice = () => {}, performanceNotice = () => {}, backupGame) {
+    initialAutosave, fontFamily, routeNotice = () => {}, performanceNotice = () => {}, backupGame,
+    t = (key, values = {}) => key.replace(/\{(\w+)\}/g, (match, name) => values[name] ?? match)) {
   const inventory = { items: "$dataItems", weapons: "$dataWeapons", armors: "$dataArmors" };
   const catalogNames = new Map();
   const actorFields = { hp: "setHp", mp: "setMp", tp: "setTp", level: "changeLevel", exp: "changeExp" };
@@ -12,8 +13,8 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     autoSaveSlot: initialAutosave?.slot || 1, boostKey: "", boostSpeed: 4
   };
   const validatePlayPreset = createPlayPresetValidator();
-  const gallery = createGalleryControls(g);
-  const gameDataSearch = createGameDataSearch(g);
+  const gallery = createGalleryControls(g, t);
+  const gameDataSearch = createGameDataSearch(g, t);
   const copyLockVariable = createLockVariableTools();
   const patches = new WeakSet();
   const fontResets = new WeakSet();
@@ -66,7 +67,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   const shortcuts = new Map();
   const shortcutOptions = ["through", "encounters", "dash", "godMode", "stopShake"];
   const dialogue = createDialogueTextTools();
-  const routePlanner = createMapRoutePlanner();
+  const routePlanner = createMapRoutePlanner(t);
   let planningRoute = false;
   let routeToken = 0;
   let routeEntrance;
@@ -247,7 +248,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const plugin = bundledTranslation();
     const source = plugin ? catalogNames.get(section)?.[id] ?? current : current;
     const original = typeof source === "string" ? source : "";
-    const name = original || current || "未命名";
+    const name = original || current || t("未命名");
     if (!original && !current) return { name };
     let translated;
     if (plugin) {
@@ -445,18 +446,18 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       options.autoSaveSeconds = 0;
       options.autoSaveSlot = 1;
       nextAutoSave = 0;
-      autoSaveStatus = "自动保存已暂停，所选槽位超出此游戏的范围。";
+      autoSaveStatus = t("自动保存已暂停，所选槽位超出此游戏的范围。");
       return;
     }
     isAutoSaving = true;
     nextAutoSave = performance.now() + options.autoSaveSeconds * 1000;
-    const status = toBackup ? "自动备份" : "自动保存";
+    const status = toBackup ? t("自动备份") : t("自动保存");
     void Promise.resolve().then(() => toBackup ? backupGame(captureRawBackup(true)) : saveGame(options.autoSaveSlot)).then(result => {
-      autoSaveStatus = toBackup && result?.skipped ? "进度无变化，已跳过本次自动备份。" : `上次${status} ${new Date().toLocaleTimeString()}`;
+      autoSaveStatus = toBackup && result?.skipped ? t("进度无变化，已跳过本次自动备份。") : t("上次{arg1} {arg2}", { arg1: status, arg2: new Date().toLocaleTimeString() });
     }, failure => {
       options.autoSaveSeconds = 0;
       nextAutoSave = 0;
-      autoSaveStatus = `${status}已暂停：${failure.message}`;
+      autoSaveStatus = t("{arg1}已暂停：{arg2}", { arg1: status, arg2: failure.message });
     }).finally(() => { isAutoSaving = false; });
   }
 
@@ -568,7 +569,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       if (!routeWalk) return original.apply(this, args);
       if (this.getInputDirection?.() || g.$gameTemp?.isDestinationValid?.() || g.Input?.isTriggered?.("cancel") ||
           (routeWalk.transport && g.Input?.isTriggered?.("ok"))) {
-        stopRouteWalk("已切回手动走路。");
+        stopRouteWalk(t("已切回手动走路。"));
         return original.apply(this, args);
       }
       if (!canContinueRoute()) {
@@ -577,7 +578,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       }
       if (this.isMoving() || routeWalk.pendingVehicle) return;
       if (this.x !== routeWalk.x || this.y !== routeWalk.y) {
-        stopRouteWalk("当前位置已变化，请重新查询路线。");
+        stopRouteWalk(t("当前位置已变化，请重新查询路线。"));
         return;
       }
       const direction = routeWalk.path[routeWalk.index];
@@ -591,7 +592,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         return;
       }
       if (!this.canPass(this.x, this.y, direction)) {
-        stopRouteWalk("路线已被挡住，请重新查询。");
+        stopRouteWalk(t("路线已被挡住，请重新查询。"));
         return;
       }
       const map = g.$gameMap;
@@ -601,7 +602,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       this.executeMove(direction);
       if (routeWalk !== walk) return;
       if (!this.isMovementSucceeded() || this.x !== x || this.y !== y) {
-        stopRouteWalk("路线已被挡住，请重新查询。");
+        stopRouteWalk(t("路线已被挡住，请重新查询。"));
       } else {
         routeWalk.x = x;
         routeWalk.y = y;
@@ -611,7 +612,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     patch(g.Game_Player?.prototype, "performTransfer", original => function (...args) {
       const transfer = routeGuide && this.isTransferring?.() ? routeGuide : null;
       if (transfer && routeWalk && routeWalk.index < routeWalk.path.length) {
-        stopRouteWalk("提前发生传送，请重新查询路线。");
+        stopRouteWalk(t("提前发生传送，请重新查询路线。"));
       }
       const result = original.apply(this, args);
       if (transfer && routeGuide === transfer && !this.isTransferring?.()) {
@@ -788,13 +789,13 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   }
 
   function integer(value, min, max) {
-    if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error("数值超出范围");
+    if (!Number.isSafeInteger(value) || value < min || value > max) throw new Error(t("数值超出范围"));
     return value;
   }
 
   function existing(data, id) {
     const entry = data?.[integer(id, 1, 999999)];
-    if (!entry) throw new Error("此条目不存在");
+    if (!entry) throw new Error(t("此条目不存在"));
     return entry;
   }
 
@@ -806,16 +807,16 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     } else if (section === "variables" || section === "switches") {
       integer(id, 1, (g.$dataSystem?.[section]?.length || 0) - 1);
       const allowed = section === "switches" ? typeof value === "boolean" : copyLockVariable(value) !== undefined;
-      if (!allowed) throw new Error("无效的变量或开关值");
+      if (!allowed) throw new Error(t("无效的变量或开关值"));
     } else {
-      throw new Error("此项无法锁定");
+      throw new Error(t("此项无法锁定"));
     }
   }
 
   const ready = () => Boolean(g.$gameParty && g.$gameSystem && g.$gameMap?.mapId?.() > 0 &&
     !(g.Scene_Title && g.SceneManager?._scene instanceof g.Scene_Title));
   function needGame() {
-    if (!ready()) throw new Error("请先开始游戏或读档");
+    if (!ready()) throw new Error(t("请先开始游戏或读档"));
   }
   function canRetryResource() {
     const manager = g.SceneManager;
@@ -823,25 +824,25 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       typeof manager?.resume === "function" && typeof g.Graphics?.eraseError === "function") ||
       (typeof g.ResourceHandler?.retry === "function" && g.ResourceHandler.exists?.()));
   }
-  const mapImages = createMapImageTools(g);
+  const mapImages = createMapImageTools(g, t);
 
   function actor(id) {
     const member = g.$gameParty?.members?.().find(item => item.actorId() === id) ??
       (Number.isSafeInteger(id) && id > 0 && g.$dataActors?.[id] ? g.$gameActors?.actor?.(id) : null);
-    if (!member) throw new Error("找不到此角色");
+    if (!member) throw new Error(t("找不到此角色"));
     return member;
   }
 
   function setActorParameter(member, id, value, field) {
     const currentBonus = member._paramPlus?.[id];
     if (field === "bonus") {
-      if (!Number.isSafeInteger(currentBonus)) throw new Error("此游戏没有可编辑的参数加算值");
+      if (!Number.isSafeInteger(currentBonus)) throw new Error(t("此游戏没有可编辑的参数加算值"));
       const delta = integer(value, -1000000, 1000000) - currentBonus;
-      if (!Number.isSafeInteger(delta)) throw new Error("加算值变动超出范围");
+      if (!Number.isSafeInteger(delta)) throw new Error(t("加算值变动超出范围"));
       member.addParam(id, delta);
       return;
     }
-    if (field !== undefined) throw new Error("无效的角色参数");
+    if (field !== undefined) throw new Error(t("无效的角色参数"));
     const min = member.paramMin(id);
     const max = member.paramMax(id);
     const target = integer(value, min, max);
@@ -850,15 +851,15 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const base = member.paramBase?.(id) + member.paramPlus?.(id);
     const rate = member.paramRate?.(id) * member.paramBuffRate?.(id);
     if (!Number.isFinite(base) || !Number.isFinite(rate) || rate <= 0) {
-      throw new Error("无法根据此游戏的倍率设置结果，可尝试编辑加算值");
+      throw new Error(t("无法根据此游戏的倍率设置结果，可尝试编辑加算值"));
     }
     const result = bonus => Math.round(Math.max(min, Math.min(max, (base + bonus) * rate)));
-    if (result(0) !== current) throw new Error("此游戏修改了参数计算，可尝试编辑加算值");
+    if (result(0) !== current) throw new Error(t("此游戏修改了参数计算，可尝试编辑加算值"));
     const required = target / rate - base;
     const delta = [Math.floor(required), Math.ceil(required)].find(amount =>
       Number.isSafeInteger(amount) && Math.abs(amount) <= 1000000 && result(amount) === target);
     if (delta === undefined) {
-      throw new Error("当前倍率下无法设为该数值，可尝试编辑加算值");
+      throw new Error(t("当前倍率下无法设为该数值，可尝试编辑加算值"));
     }
     member.addParam(id, delta);
   }
@@ -867,7 +868,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     existing(g.$dataMapInfos, id);
     const data = id === g.$gameMap.mapId() ? g.$dataMap : await readMap(id);
     if (!Number.isSafeInteger(data?.width) || !Number.isSafeInteger(data?.height) || data.width <= 0 || data.height <= 0) {
-      throw new Error("无法读取目标地图");
+      throw new Error(t("无法读取目标地图"));
     }
     return data;
   }
@@ -885,19 +886,19 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   const interpreterTokens = new WeakMap();
   function runningInterpreters() {
     const map = g.$gameMap;
-    const roots = [{ interpreter: map._interpreter, source: "map", name: "地图事件" }];
+    const roots = [{ interpreter: map._interpreter, source: "map", name: t("地图事件") }];
     for (const event of (map.events?.() || []).slice(0, 256)) {
       if (event?._interpreter) roots.push({
-        interpreter: event._interpreter, source: "parallel", name: event.event?.()?.name || "并行地图事件"
+        interpreter: event._interpreter, source: "parallel", name: event.event?.()?.name || t("并行地图事件")
       });
     }
     for (const event of (map._commonEvents || []).slice(0, 256)) {
       if (event?._interpreter) roots.push({
-        interpreter: event._interpreter, source: "common", name: event.event?.()?.name || "并行公共事件"
+        interpreter: event._interpreter, source: "common", name: event.event?.()?.name || t("并行公共事件")
       });
     }
     if (g.$gameParty?.inBattle?.() && g.$gameTroop?._interpreter) {
-      roots.push({ interpreter: g.$gameTroop._interpreter, source: "battle", name: "战斗事件" });
+      roots.push({ interpreter: g.$gameTroop._interpreter, source: "battle", name: t("战斗事件") });
     }
     const running = [];
     for (const root of roots) {
@@ -910,7 +911,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         const previous = interpreterTokens.get(interpreter);
         const token = previous?.list === actualList ? previous.token : ++nextInterpreterToken;
         interpreterTokens.set(interpreter, { list: actualList, token });
-        const name = depth ? "公共事件" : root.source === "map" ? map.event?.(id)?.event()?.name || "公共事件" : root.name;
+        const name = depth ? t("公共事件") : root.source === "map" ? map.event?.(id)?.event()?.name || t("公共事件") : root.name;
         running.push({ token, id, depth, source: root.source,
           ...catalogLabel(root.source === "common" ? "commonevents" : `map:${map.mapId()}`, id, String(name).slice(0, 120)),
           index: interpreter._index,
@@ -963,28 +964,28 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const raw = section === "switches" || section === "variables"
       ? g.$dataSystem?.[section]?.[id] : g[entityDatabases[section]]?.[id]?.name;
     const { name, translatedName } = catalogLabel(section, id, raw);
-    return `${entityLabels[section]} #${id}${name === "未命名" ? "" : `「${name}${translatedName ? ` → ${translatedName}` : ""}」`}`;
+    return `${t(entityLabels[section])} #${id}${raw ? `「${name}${translatedName ? ` → ${translatedName}` : ""}」` : ""}`;
   }
 
   function eventTargetName(id, context) {
-    if (id === -1) return "玩家";
-    if (id === 0) return context?.eventId ? `本事件 #${context.eventId}` : "本事件";
+    if (id === -1) return t("玩家");
+    if (id === 0) return context?.eventId ? t("本事件 #{arg1}", { arg1: context.eventId }) : t("本事件");
     if (!isId(id)) return null;
     const events = context?.map?.events;
     const event = Array.isArray(events) ? events.find(entry => entry?.id === id) : null;
-    if (!event?.name) return `事件 #${id}`;
+    if (!event?.name) return t("事件 #{arg1}", { arg1: id });
     const { name, translatedName } = eventLabel(context.mapId, id, event.name);
-    return `事件 #${id}「${name}${translatedName ? ` → ${translatedName}` : ""}」`;
+    return t("事件 #{arg1}「{arg2}{arg3}」", { arg1: id, arg2: name, arg3: translatedName ? ` → ${translatedName}` : "" });
   }
 
   function scriptSummary(text) {
-    return typeof text === "string" && text.trim() ? `脚本表达式 ${text.trim().slice(0, 140)}` : "脚本表达式";
+    return typeof text === "string" && text.trim() ? t("脚本表达式 {arg1}", { arg1: text.trim().slice(0, 140) }) : t("脚本表达式");
   }
 
   function describeConditional(parameters, context) {
     const [type, subject, test, operand, comparison] = parameters;
     switch (type) {
-      case 0: return isId(subject) && [0, 1].includes(test) ? `${entityName("switches", subject)} 为${test === 0 ? "开" : "关"}` : null;
+      case 0: return isId(subject) && [0, 1].includes(test) ? t("{arg1} 为{arg2}", { arg1: entityName("switches", subject), arg2: test === 0 ? t("开") : t("关") }) : null;
       case 1: {
         if (!isId(subject) || !comparisonSigns[comparison]) return null;
         const target = test === 0 && Number.isFinite(operand) ? String(operand) :
@@ -992,44 +993,44 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         return target === null ? null : `${entityName("variables", subject)} ${comparisonSigns[comparison]} ${target}`;
       }
       case 2: return /^[A-D]$/.test(subject) && [0, 1].includes(test)
-        ? `本事件的独立开关 ${subject} 为${test === 0 ? "开" : "关"}` : null;
+        ? t("本事件的独立开关 {arg1} 为{arg2}", { arg1: subject, arg2: test === 0 ? t("开") : t("关") }) : null;
       case 3: return Number.isFinite(subject) && [0, 1].includes(test)
-        ? `计时器正在运行，剩余时间 ${test === 0 ? "≥" : "≤"} ${subject} 秒` : null;
+        ? t("计时器正在运行，剩余时间 {arg1} {arg2} 秒", { arg1: test === 0 ? "≥" : "≤", arg2: subject }) : null;
       case 4: {
         if (!isId(subject)) return null;
         const actor = entityName("actors", subject);
-        if (test === 0) return `队伍包含${actor}`;
-        if (test === 1) return typeof operand === "string" ? `${actor}的名称为「${operand.slice(0, 100)}」` : null;
-        const condition = { 2: ["职业为", "classes"], 3: ["拥有", "skills"], 4: ["装备", "weapons"],
-          5: ["装备", "armors"], 6: ["处于", "states"] }[test];
+        if (test === 0) return t("队伍包含{arg1}", { arg1: actor });
+        if (test === 1) return typeof operand === "string" ? t("{arg1}的名称为「{arg2}」", { arg1: actor, arg2: operand.slice(0, 100) }) : null;
+        const condition = { 2: [t("职业为"), "classes"], 3: [t("拥有"), "skills"], 4: [t("装备"), "weapons"],
+          5: [t("装备"), "armors"], 6: [t("处于"), "states"] }[test];
         return condition && isId(operand) ? `${actor}${condition[0]}${entityName(condition[1], operand)}` : null;
       }
       case 5:
         if (!Number.isSafeInteger(subject) || subject < 0) return null;
-        if (test === 0) return `敌群第 ${subject + 1} 个敌人存活`;
-        return test === 1 && isId(operand) ? `敌群第 ${subject + 1} 个敌人处于${entityName("states", operand)}` : null;
+        if (test === 0) return t("敌群第 {arg1} 个敌人存活", { arg1: subject + 1 });
+        return test === 1 && isId(operand) ? t("敌群第 {arg1} 个敌人处于{arg2}", { arg1: subject + 1, arg2: entityName("states", operand) }) : null;
       case 6: {
         const target = eventTargetName(subject, context);
-        return target && directionLabels[test] ? `${target}面朝${directionLabels[test]}` : null;
+        return target && directionLabels[test] ? t("{arg1}面朝{arg2}", { arg1: target, arg2: t(directionLabels[test]) }) : null;
       }
       case 7: {
         const sign = ["≥", "≤", "<"][test];
-        return Number.isFinite(subject) && sign ? `金钱 ${sign} ${subject}` : null;
+        return Number.isFinite(subject) && sign ? t("金钱 {arg1} {arg2}", { arg1: sign, arg2: subject }) : null;
       }
       case 8:
       case 9:
-      case 10: return isId(subject) ? `队伍持有${entityName(["items", "weapons", "armors"][type - 8], subject)}`
-        + (type !== 8 && test ? "（计入已装备）" : "") : null;
+      case 10: return isId(subject) ? t("队伍持有{arg1}", { arg1: entityName(["items", "weapons", "armors"][type - 8], subject) })
+        + (type !== 8 && test ? t("（计入已装备）") : "") : null;
       case 11: {
-        const input = { ok: "确认", cancel: "取消", shift: "冲刺", down: "下", left: "左", right: "右", up: "上",
-          pageup: "上一页", pagedown: "下一页", menu: "菜单", escape: "取消 / 菜单" }[subject];
-        const state = ["已按下", "刚按下", "重复触发"][test ?? 0];
-        return typeof subject === "string" && state ? `按键「${input || subject.slice(0, 50)}」${state}` : null;
+        const input = { ok: t("确认"), cancel: t("取消"), shift: t("冲刺"), down: t("下"), left: t("左"), right: t("右"), up: t("上"),
+          pageup: t("上一页"), pagedown: t("下一页"), menu: t("菜单"), escape: t("取消 / 菜单") }[subject];
+        const state = [t("已按下"), t("刚按下"), t("重复触发")][test ?? 0];
+        return typeof subject === "string" && state ? t("按键「{arg1}」{arg2}", { arg1: input || subject.slice(0, 50), arg2: state }) : null;
       }
       case 12: return scriptSummary(subject);
       case 13: {
         const vehicle = { boat: "小船", ship: "大船", airship: "飞空艇" }[subject] ?? vehicleLabels[subject];
-        return vehicle ? `玩家正在乘坐${vehicle}` : null;
+        return vehicle ? t("玩家正在乘坐{arg1}", { arg1: t(vehicle) }) : null;
       }
       default: return null;
     }
@@ -1039,25 +1040,25 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     switch (type) {
       case 0:
       case 1:
-      case 2: return isId(subject) ? `${entityName(["items", "weapons", "armors"][type], subject)}的持有数量` : null;
+      case 2: return isId(subject) ? t("{arg1}的持有数量", { arg1: entityName(["items", "weapons", "armors"][type], subject) }) : null;
       case 3: {
-        const attribute = ["等级", "经验", "HP", "MP", ...parameterNames, "TP"][field];
-        return attribute && isId(subject) ? `${entityName("actors", subject)}的${attribute}` : null;
+        const attribute = [t("等级"), t("经验"), "HP", "MP", ...parameterNames.map(key => t(key)), "TP"][field];
+        return attribute && isId(subject) ? t("{arg1}的{arg2}", { arg1: entityName("actors", subject), arg2: attribute }) : null;
       }
       case 4: {
-        const attribute = ["HP", "MP", ...parameterNames, "TP"][field];
-        return attribute && Number.isSafeInteger(subject) && subject >= 0 ? `敌群第 ${subject + 1} 个敌人的${attribute}` : null;
+        const attribute = ["HP", "MP", ...parameterNames.map(key => t(key)), "TP"][field];
+        return attribute && Number.isSafeInteger(subject) && subject >= 0 ? t("敌群第 {arg1} 个敌人的{arg2}", { arg1: subject + 1, arg2: attribute }) : null;
       }
       case 5: {
-        const attribute = ["地图 X", "地图 Y", "朝向", "画面 X", "画面 Y"][field];
+        const attribute = [t("地图 X"), t("地图 Y"), t("朝向"), t("画面 X"), t("画面 Y")][field];
         const target = eventTargetName(subject, context);
-        return attribute && target ? `${target}的${attribute}` : null;
+        return attribute && target ? t("{arg1}的{arg2}", { arg1: target, arg2: attribute }) : null;
       }
-      case 6: return Number.isSafeInteger(subject) && subject >= 0 ? `队伍中第 ${subject + 1} 位成员的角色编号` : null;
-      case 7: return ["地图编号", "队伍人数", "金钱", "步数", "游玩时间", "计时器剩余秒数", "存档次数",
-        "战斗次数", "胜利次数", "逃跑次数"][subject] ?? null;
-      case 8: return ["上次使用的技能编号", "上次使用的物品编号", "上次行动的角色编号", "上次行动的敌人序号",
-        "上次目标角色的编号", "上次目标敌人的序号"][subject] ?? null;
+      case 6: return Number.isSafeInteger(subject) && subject >= 0 ? t("队伍中第 {arg1} 位成员的角色编号", { arg1: subject + 1 }) : null;
+      case 7: return [t("地图编号"), t("队伍人数"), t("金钱"), t("步数"), t("游玩时间"), t("计时器剩余秒数"), t("存档次数"),
+        t("战斗次数"), t("胜利次数"), t("逃跑次数")][subject] ?? null;
+      case 8: return [t("上次使用的技能编号"), t("上次使用的物品编号"), t("上次行动的角色编号"), t("上次行动的敌人序号"),
+        t("上次目标角色的编号"), t("上次目标敌人的序号")][subject] ?? null;
       default: return null;
     }
   }
@@ -1068,59 +1069,59 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const showRange = section => {
       if (!isId(first) || !isId(last) || last < first) return null;
       return first === last ? entityName(section, first)
-        : `${entityName(section, first)} ～ ${entityName(section, last)}（共 ${last - first + 1} 项）`;
+        : t("{arg1} ～ {arg2}（共 {arg3} 项）", { arg1: entityName(section, first), arg2: entityName(section, last), arg3: last - first + 1 });
     };
     if (command?.code === 111) return { summary: describeConditional(parameters, context) };
     if (command?.code === 117 && isId(first)) {
       const exists = g.$dataCommonEvents?.[first];
-      return { summary: exists ? `调用${entityName("commonevents", first)}` : `公共事件 #${first} 未找到` };
+      return { summary: exists ? t("调用{arg1}", { arg1: entityName("commonevents", first) }) : t("公共事件 #{arg1} 未找到", { arg1: first }) };
     }
     if (command?.code === 121) {
       const target = showRange("switches");
-      return target && [0, 1].includes(operation) ? { summary: `${operation === 0 ? "开启" : "关闭"}${target}` } : {};
+      return target && [0, 1].includes(operation) ? { summary: `${operation === 0 ? t("开启") : t("关闭")}${target}` } : {};
     }
     if (command?.code === 122) {
       const target = showRange("variables");
-      const verb = ["设为", "加上", "减去", "乘以", "除以", "对其取余"][operation];
+      const verb = [t("设为"), t("加上"), t("减去"), t("乘以"), t("除以"), t("对其取余")][operation];
       let source;
       if (operand === 0 && Number.isFinite(arg1)) source = String(arg1);
       else if (operand === 1 && isId(arg1)) source = entityName("variables", arg1);
       else if (operand === 2 && [arg1, arg2].every(Number.isSafeInteger)) {
-        source = `随机整数 ${arg1}～${Math.max(arg1, arg2)}`;
-      } else if (operand === 3) source = describeGameDataOperand(arg1, arg2, arg3, context) ?? "游戏数据";
+        source = t("随机整数 {arg1}～{arg2}", { arg1: arg1, arg2: Math.max(arg1, arg2) });
+      } else if (operand === 3) source = describeGameDataOperand(arg1, arg2, arg3, context) ?? t("游戏数据");
       else if (operand === 4) source = scriptSummary(arg1);
       return target && verb && source ? { summary: `${target} ${verb} ${source}` } : {};
     }
     if (command?.code === 123 && /^[A-D]$/.test(first) && [0, 1].includes(last)) {
-      return { summary: `${last === 0 ? "开启" : "关闭"}本事件的独立开关 ${first}` };
+      return { summary: t("{arg1}本事件的独立开关 {arg2}", { arg1: last === 0 ? t("开启") : t("关闭"), arg2: first }) };
     }
     const location = (mode, args) => {
       if (args.length !== 3 || !args.every(Number.isSafeInteger)) return null;
-      if (mode === 1) return `地图、X、Y 分别由${args.map(id => entityName("variables", id)).join(" / ")}指定`;
+      if (mode === 1) return t("地图、X、Y 分别由{arg1}指定", { arg1: args.map(id => entityName("variables", id)).join(" / ") });
       if (mode !== 0) return null;
       const [id, x, y] = args;
-      const name = String(g.$dataMapInfos?.[id]?.name || `地图 #${id}`).slice(0, 100);
+      const name = String(g.$dataMapInfos?.[id]?.name || t("地图 #{arg1}", { arg1: id })).slice(0, 100);
       return `${name} (${x}, ${y})`;
     };
     if (command?.code === 201) return { summary: location(parameters[0], parameters.slice(1, 4)) };
     if (command?.code === 202) {
       const kind = vehicleLabels[parameters[0]];
       const target = location(parameters[1], parameters.slice(2, 5));
-      return kind && target ? { summary: `${kind} → ${target}` } : {};
+      return kind && target ? { summary: `${t(kind)} → ${target}` } : {};
     }
     if (command?.code !== 205) return {};
     const [id, route] = parameters;
     if (!Number.isSafeInteger(id) || !Array.isArray(route?.list)) return {};
-    const target = eventTargetName(id, context) ?? `事件 #${id}`;
-    const options = [route.wait && "等待完成", route.repeat && "重复", route.skippable && "跳过无法执行的动作"].filter(Boolean);
+    const target = eventTargetName(id, context) ?? t("事件 #{arg1}", { arg1: id });
+    const options = [route.wait && t("等待完成"), route.repeat && t("重复"), route.skippable && t("跳过无法执行的动作")].filter(Boolean);
     const limit = 24;
     const detailed = route.list.slice(0, limit).map(step => {
       const code = Number.isSafeInteger(step?.code) ? step.code : 0;
       const p = Array.isArray(step?.parameters) ? step.parameters : [];
-      const name = movementCommands[code] || `移动指令 ${code}`;
+      const name = movementCommands[code] ? t(movementCommands[code]) : t("移动指令 {arg1}", { arg1: code });
       if (code === 14 && p.slice(0, 2).length === 2 && p.slice(0, 2).every(Number.isSafeInteger)) return `${name} (${p[0]}, ${p[1]})`;
-      if (code === 15 && Number.isSafeInteger(p[0])) return `${name} ${p[0]} 帧`;
-      if ([27, 28].includes(code) && isId(p[0])) return `${code === 27 ? "开启" : "关闭"}${entityName("switches", p[0])}`;
+      if (code === 15 && Number.isSafeInteger(p[0])) return t("{arg1} {arg2} 帧", { arg1: name, arg2: p[0] });
+      if ([27, 28].includes(code) && isId(p[0])) return `${code === 27 ? t("开启") : t("关闭")}${entityName("switches", p[0])}`;
       return p.length ? `${name} ${JSON.stringify(describeParameter(p)).slice(0, 170)}` : name;
     });
     return { summary: [target, ...options].join(" · "), movement: detailed, more: Math.max(0, route.list.length - limit) };
@@ -1129,7 +1130,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   function eventConditions(definition, mapId, eventId, live) {
     const pages = Array.isArray(definition?.pages) ? definition.pages : [];
     const describeValue = value => value === undefined ? undefined :
-      typeof value === "boolean" ? (value ? "开" : "关") : JSON.stringify(describeParameter(value)).slice(0, 120);
+      typeof value === "boolean" ? (value ? t("开") : t("关")) : JSON.stringify(describeParameter(value)).slice(0, 120);
     const result = pages.map((page, index) => {
       const condition = page?.conditions || {};
       const conditions = [];
@@ -1141,7 +1142,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         if (!condition[`${key}Valid`]) continue;
         const id = condition[`${key}Id`];
         const value = g.$gameSwitches?.value?.(id);
-        add(`${entityName("switches", id)} 为开`, value, value === true, { kind: "switch", key: id });
+        add(t("{arg1} 为开", { arg1: entityName("switches", id) }), value, value === true, { kind: "switch", key: id });
       }
       if (condition.variableValid) {
         const id = condition.variableId;
@@ -1151,24 +1152,24 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       if (condition.selfSwitchValid) {
         const letter = condition.selfSwitchCh;
         const value = g.$gameSelfSwitches?.value?.([mapId, eventId, letter]);
-        add(`独立开关 ${letter} 为开`, value, value === true, { kind: "self", key: letter });
+        add(t("独立开关 {arg1} 为开", { arg1: letter }), value, value === true, { kind: "self", key: letter });
       }
       if (condition.itemValid) {
         const id = condition.itemId;
         const value = g.$gameParty?.hasItem?.(g.$dataItems?.[id]);
-        add(`持有${entityName("items", id)}`, value === undefined ? undefined : (value ? "有" : "无"), value);
+        add(t("持有{arg1}", { arg1: entityName("items", id) }), value === undefined ? undefined : (value ? t("有") : t("无")), value);
       }
       if (condition.actorValid) {
         const id = condition.actorId;
         const value = g.$gameParty?.members?.().some(member => member.actorId() === id);
-        add(`队伍包含${entityName("actors", id)}`, value === undefined ? undefined : (value ? "在队伍中" : "不在队伍中"), value);
+        add(t("队伍包含{arg1}", { arg1: entityName("actors", id) }), value === undefined ? undefined : (value ? t("在队伍中") : t("不在队伍中")), value);
       }
       const engineResult = page && live?.meetsConditions?.(page);
       const satisfied = !page ? null : typeof engineResult === "boolean" ? engineResult :
         conditions.some(item => item.satisfied === false) ? false :
         conditions.some(item => item.satisfied === null) ? null : true;
       return { page: index + 1, current: live?._pageIndex === index, satisfied, conditions,
-        trigger: ["确定键", "玩家接触", "事件接触", "自动执行", "并行处理"][page?.trigger] };
+        trigger: [t("确定键"), t("玩家接触"), t("事件接触"), t("自动执行"), t("并行处理")][page?.trigger] };
     });
     if (!live) {
       const highest = result.findLast(page => page.satisfied !== false);
@@ -1179,7 +1180,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
 
   function toggleEventSwitches(events, mapId, kind, key, selectedId) {
     if (!["switch", "self"].includes(kind) || g.$gameParty.inBattle?.()) {
-      throw new Error("请在地图上切换事件条件开关。");
+      throw new Error(t("请在地图上切换事件条件开关。"));
     }
     const switches = new Set();
     const selfSwitches = new Map();
@@ -1203,12 +1204,12 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       }
     }
     const keys = kind === "switch" ? [...switches] : [...selfSwitches.values()];
-    if (!keys.length) throw new Error("没有引用所选条件开关的事件。");
+    if (!keys.length) throw new Error(t("没有引用所选条件开关的事件。"));
     const target = kind === "switch" ? g.$gameSwitches : g.$gameSelfSwitches;
     const enabled = !keys.every(key => target.value(key));
     if (kind === "switch" && keys.some(id => locked.has(lockedKey("switches", id)) &&
         locked.get(lockedKey("switches", id)).value !== enabled)) {
-      throw new Error("事件条件与当前数值锁定冲突");
+      throw new Error(t("事件条件与当前数值锁定冲突"));
     }
     for (const key of keys) target.setValue(key, enabled);
     return { enabled, count: keys.length };
@@ -1269,18 +1270,18 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       if (!entry?.code) return null;
       let summary = inspectEventCommand(entry, context).summary;
       const label = entry.parameters?.[0];
-      if (entry.code === 201 && summary) summary = `传送到 ${summary}`;
-      if (entry.code === 118 && typeof label === "string") summary = `标签「${label.slice(0, 100)}」`;
+      if (entry.code === 201 && summary) summary = t("传送到 {arg1}", { arg1: summary });
+      if (entry.code === 118 && typeof label === "string") summary = t("标签「{arg1}」", { arg1: label.slice(0, 100) });
       if (entry.code === 119 && typeof label === "string") {
         const found = labels.get(label);
-        summary = found === undefined ? `跳转标签「${label.slice(0, 100)}」（未找到）` :
-          `跳到第 ${found + 1} 条标签「${label.slice(0, 100)}」`;
+        summary = found === undefined ? t("跳转标签「{arg1}」（未找到）", { arg1: label.slice(0, 100) }) :
+          t("跳到第 {arg1} 条标签「{arg2}」", { arg1: found + 1, arg2: label.slice(0, 100) });
       }
       return { index, code: entry.code, summary };
     }
 
     function choiceText(value) {
-      if (typeof value !== "string" || !value) return "空白选项";
+      if (typeof value !== "string" || !value) return t("空白选项");
       const translated = translate(value, false, true, false);
       const original = value.slice(0, 120);
       return translated !== value ? `${original} → ${translated.slice(0, 120)}` : original;
@@ -1306,12 +1307,12 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       const arms = block.arms.map(arm => {
         const values = list[arm.index]?.parameters ?? [];
         let caption;
-        if (arm.code === 111) caption = condition ? `成立 · ${condition}` : "条件成立";
-        else if (arm.code === 411) caption = condition ? `否则 · ${condition} 不成立` : "条件不成立";
-        else if (arm.code === 402) caption = `选择「${choiceText(choices[values[0]] ?? values[1])}」`;
-        else if (arm.code === 403) caption = cancel === -1 ? "取消分支 · 取消键禁用" :
-          cancel >= 0 ? "取消分支 · 取消键转到指定选项" : "取消时";
-        else caption = { 112: "循环体", 601: "战斗胜利", 602: "逃跑成功", 603: "战斗失败" }[arm.code];
+        if (arm.code === 111) caption = condition ? t("成立 · {arg1}", { arg1: condition }) : t("条件成立");
+        else if (arm.code === 411) caption = condition ? t("否则 · {arg1} 不成立", { arg1: condition }) : t("条件不成立");
+        else if (arm.code === 402) caption = t("选择「{arg1}」", { arg1: choiceText(choices[values[0]] ?? values[1]) });
+        else if (arm.code === 403) caption = cancel === -1 ? t("取消分支 · 取消键禁用") :
+          cancel >= 0 ? t("取消分支 · 取消键转到指定选项") : t("取消时");
+        else caption = { 112: t("循环体"), 601: t("战斗胜利"), 602: t("逃跑成功"), 603: t("战斗失败") }[arm.code];
         const data = { id: arm.id, index: arm.index, code: arm.code, caption, start: target(arm.first),
           destinations: arm.destinations.filter(index => index !== arm.first).map(target), ...next };
         armDescriptions.set(arm.id, data);
@@ -1319,20 +1320,20 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         return data;
       });
       const missing = caption => ({ caption, start: null, destinations: [], ...next });
-      if (block.code === 111 && !arms.some(arm => arm.code === 411)) arms.push(missing("条件不成立 · 跳过分支"));
+      if (block.code === 111 && !arms.some(arm => arm.code === 411)) arms.push(missing(t("条件不成立 · 跳过分支")));
       if (block.code === 102) {
         const cancelArm = arms.find(arm => arm.code === 403);
         arms.length = 0;
         for (const [index, choice] of choices.entries()) {
-          arms.push(byChoice.get(index) ?? missing(`选择「${choiceText(choice)}」`));
+          arms.push(byChoice.get(index) ?? missing(t("选择「{arg1}」", { arg1: choiceText(choice) })));
           byChoice.delete(index);
         }
         arms.push(...byChoice.values());
-        if (cancel === -1) arms.push({ caption: "取消键禁用" });
+        if (cancel === -1) arms.push({ caption: t("取消键禁用") });
         else if (Number.isInteger(cancel) && cancel >= 0) {
           const selected = arms[cancel];
-          if (selected) arms.push({ ...selected, id: undefined, caption: `取消键 · 转到${selected.caption}` });
-        } else if (cancel === -2) arms.push(cancelArm ?? missing("取消时"));
+          if (selected) arms.push({ ...selected, id: undefined, caption: t("取消键 · 转到{arg1}", { arg1: selected.caption }) });
+        } else if (cancel === -2) arms.push(cancelArm ?? missing(t("取消时")));
         else if (cancelArm) arms.push(cancelArm);
       }
       const data = { id: block.id, index: block.index, code: block.code, arms };
@@ -1376,15 +1377,15 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   }
 
   function satisfyEventPage(event, pageNumber, mapId) {
-    if (g.$gameParty.inBattle?.()) throw new Error("请在地图上调整事件条件");
+    if (g.$gameParty.inBattle?.()) throw new Error(t("请在地图上调整事件条件"));
     const pages = event.event()?.pages || [];
     const page = pages[integer(pageNumber, 1, pages.length) - 1];
-    if (!page) throw new Error("该事件页不存在");
+    if (!page) throw new Error(t("该事件页不存在"));
     const condition = page.conditions || {};
     const changes = [];
     function checkLock(section, id, expected) {
       if (locked.has(lockedKey(section, id)) && !expected(locked.get(lockedKey(section, id)).value)) {
-        throw new Error("事件条件与当前数值锁定冲突");
+        throw new Error(t("事件条件与当前数值锁定冲突"));
       }
     }
     for (const kind of ["switch1", "switch2"]) {
@@ -1405,14 +1406,14 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     }
     if (condition.selfSwitchValid) {
       const letter = condition.selfSwitchCh;
-      if (!["A", "B", "C", "D"].includes(letter)) throw new Error("事件页的独立开关无效");
+      if (!["A", "B", "C", "D"].includes(letter)) throw new Error(t("事件页的独立开关无效"));
       const key = [mapId, event.eventId(), letter];
       if (!g.$gameSelfSwitches.value(key)) changes.push(() => g.$gameSelfSwitches.setValue(key, true));
     }
     if (condition.itemValid) {
       const item = existing(g.$dataItems, condition.itemId);
       if (!g.$gameParty.hasItem(item)) {
-        if (g.$gameParty.maxItems(item) < 1) throw new Error("当前游戏无法加入事件所需的道具");
+        if (g.$gameParty.maxItems(item) < 1) throw new Error(t("当前游戏无法加入事件所需的道具"));
         checkLock("items", item.id, amount => amount >= 1);
         changes.push(() => g.$gameParty.gainItem(item, 1));
       }
@@ -1550,14 +1551,14 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const boarding = step.action === "board";
     if (!vehicle || player.x !== step.at[0] || player.y !== step.at[1] ||
         (boarding && (!vehicle.pos?.(...step.to) || routeRiding())) || (!boarding && routeRiding() !== kind)) {
-      stopRouteWalk("载具位置或乘坐状态已变化，请重新查询路线。");
+      stopRouteWalk(t("载具位置或乘坐状态已变化，请重新查询路线。"));
       return;
     }
     if (step.face !== null) {
       const direction = [2, 4, 6, 8][step.face];
       player.setDirection(direction);
       if (player.direction?.() !== direction) {
-        stopRouteWalk("角色无法转向预定上下船方向，请重新查询路线。");
+        stopRouteWalk(t("角色无法转向预定上下船方向，请重新查询路线。"));
         return;
       }
     }
@@ -1565,13 +1566,13 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       const intended = map.airship?.()?.pos?.(player.x, player.y) ? "airship" :
         map.ship?.()?.pos?.(...step.to) ? "ship" : map.boat?.()?.pos?.(...step.to) ? "boat" : null;
       if (intended !== kind) {
-        stopRouteWalk("入口旁的载具已变化，请重新查询路线。");
+        stopRouteWalk(t("入口旁的载具已变化，请重新查询路线。"));
         return;
       }
     }
     const started = boarding ? player.getOnVehicle() : player.getOffVehicle();
     if (!started) {
-      stopRouteWalk("当前无法上下船或起降，请重新查询路线。");
+      stopRouteWalk(t("当前无法上下船或起降，请重新查询路线。"));
       return;
     }
     walk.pendingVehicle = { kind: boarding ? kind : null, to: step.to, deadline: performance.now() + 10000 };
@@ -1761,8 +1762,8 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   }
 
   async function planMapRoute(goal) {
-    if (planningRoute) throw new Error("正在查询路线。");
-    if (g.$gameParty.inBattle?.()) throw new Error("请在地图上查询路线。");
+    if (planningRoute) throw new Error(t("正在查询路线。"));
+    if (g.$gameParty.inBattle?.()) throw new Error(t("请在地图上查询路线。"));
     existing(g.$dataMapInfos, goal);
     const facing = [2, 4, 6, 8].indexOf(g.$gamePlayer.direction?.());
     const start = { id: g.$gameMap.mapId(), x: g.$gamePlayer.x, y: g.$gamePlayer.y, riding: routeRiding(),
@@ -1770,7 +1771,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const vehicles = routeVehicles();
     const values = routeState();
     routeEntrance = null;
-    if (routeWalk || routeGuide) stopRouteWalk("已停止上一次路线导航。");
+    if (routeWalk || routeGuide) stopRouteWalk(t("已停止上一次路线导航。"));
     planningRoute = true;
     try {
       const result = await routePlanner.find({ start, goal, vehicles,
@@ -1795,7 +1796,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       if (g.$gameMap.mapId() !== start.id || g.$gamePlayer.x !== start.x || g.$gamePlayer.y !== start.y ||
           routeRiding() !== start.riding || [2, 4, 6, 8].indexOf(g.$gamePlayer.direction?.()) !== facing ||
           Boolean(g.$gamePlayer.isDirectionFixed?.()) !== start.fixed || JSON.stringify(routeVehicles()) !== JSON.stringify(vehicles)) {
-        throw new Error("当前坐标、朝向或载具已变化，请重新查询路线。");
+        throw new Error(t("当前坐标、朝向或载具已变化，请重新查询路线。"));
       }
       const first = result.steps?.[0];
       const canGuide = step => step.entrance.checked && (!step.entrance.transport || vehicleRouteActions(step.entrance));
@@ -1816,32 +1817,32 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
 
   function reachRouteEntrance() {
     if (!routeGuide) {
-      stopRouteWalk("已到达入口站位。");
+      stopRouteWalk(t("已到达入口站位。"));
       return;
     }
     routeWalk = null;
     const { index, steps } = routeGuide;
     const step = steps[index];
-    const choice = step.choices.length ? `，选择「${step.choices.join(" → ")}」` : "";
-    routeNotice(`第 ${index + 1} / ${steps.length} 段已到入口，请触发传送${choice}。`, true);
+    const choice = step.choices.length ? t("，选择「{arg1}」", { arg1: step.choices.join(" → ") }) : "";
+    routeNotice(t("第 {arg1} / {arg2} 段已到入口，请触发传送{arg3}。", { arg1: index + 1, arg2: steps.length, arg3: choice }), true);
   }
 
   function interruptRouteWalk() {
     if (routeGuide && routeWalk.index >= routeWalk.path.length) reachRouteEntrance();
-    else stopRouteWalk("已停止路线步行，游戏状态已变化。");
+    else stopRouteWalk(t("已停止路线步行，游戏状态已变化。"));
   }
 
   function updateVehicleStep() {
     const pending = routeWalk?.pendingVehicle;
     if (!pending) return;
     if (performance.now() >= pending.deadline) {
-      stopRouteWalk("上下船或起降超时，请重新查询路线。");
+      stopRouteWalk(t("上下船或起降超时，请重新查询路线。"));
       return;
     }
     const player = g.$gamePlayer;
     if (player._vehicleGettingOn || player._vehicleGettingOff || player.isMoving() || !player.canMove?.()) return;
     if (player.x !== pending.to[0] || player.y !== pending.to[1] || routeRiding() !== pending.kind) {
-      stopRouteWalk("实际载具落点和路线不同，请重新查询。");
+      stopRouteWalk(t("实际载具落点和路线不同，请重新查询。"));
       return;
     }
     [routeWalk.x, routeWalk.y] = pending.to;
@@ -1855,7 +1856,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     updateVehicleStep();
     if (routeGuide && !routeGuide.arrived && g.$gameMap.mapId() !== routeGuide.steps[routeGuide.index].from &&
         !g.$gamePlayer.isTransferring?.()) {
-      stopRouteWalk("实际地图和路线不同，请重新查询。");
+      stopRouteWalk(t("实际地图和路线不同，请重新查询。"));
     }
     const landed = routeGuide?.arrived;
     if (!landed) return;
@@ -1864,17 +1865,17 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const landing = step.landing ?? step.arrival;
     const next = steps[index + 1];
     if (landed.id !== step.to || landed.x !== landing[0] || landed.y !== landing[1] || g.$gameMap.mapId() !== landed.id) {
-      stopRouteWalk("实际传送落点和路线不同，请重新查询。");
+      stopRouteWalk(t("实际传送落点和路线不同，请重新查询。"));
       return;
     }
     // A destination may start an automatic event immediately after the transfer.
     if (!next && !step.landing && !step.vehicleChanges?.length) {
-      stopRouteWalk("已到达目标地图。");
+      stopRouteWalk(t("已到达目标地图。"));
       return;
     }
     if (!routeCanMove()) return;
     if (g.$gamePlayer.x !== step.arrival[0] || g.$gamePlayer.y !== step.arrival[1]) {
-      stopRouteWalk("实际传送落点和路线不同，请重新查询。");
+      stopRouteWalk(t("实际传送落点和路线不同，请重新查询。"));
       return;
     }
     if (step.vehicleChanges?.length) {
@@ -1883,19 +1884,19 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         const actual = vehicles.find(vehicle => vehicle.kind === kind);
         return after.id ? actual?.id !== after.id || actual.x !== after.x || actual.y !== after.y : Boolean(actual);
       })) {
-        stopRouteWalk("传送事件执行后的载具位置和路线不同，请重新查询。");
+        stopRouteWalk(t("传送事件执行后的载具位置和路线不同，请重新查询。"));
         return;
       }
     }
     if (!next) {
-      stopRouteWalk("已到达目标地图。");
+      stopRouteWalk(t("已到达目标地图。"));
       return;
     }
     try {
       beginRouteWalk(next, { id: landed.id, x: step.arrival[0], y: step.arrival[1] });
       routeGuide.index++;
       routeGuide.arrived = null;
-      routeNotice(`开始第 ${routeGuide.index + 1} / ${steps.length} 段${next.entrance.transport ? "载具导航" : "步行"}。`, true);
+      routeNotice(t("开始第 {arg1} / {arg2} 段{arg3}。", { arg1: routeGuide.index + 1, arg2: steps.length, arg3: next.entrance.transport ? t("载具导航") : t("步行") }), true);
     } catch (failure) {
       stopRouteWalk(failure.message);
     }
@@ -1923,7 +1924,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     if (map.mapId() !== start.id || player.x !== start.x || player.y !== start.y ||
         !step.entrance.checked || !event || event._erased || event.x !== step.x || event.y !== step.y ||
         event._pageIndex !== step.page - 1) {
-      throw new Error("入口或当前位置已变化，请重新查询路线。");
+      throw new Error(t("入口或当前位置已变化，请重新查询路线。"));
     }
     const data = g.$dataMap;
     const blocked = new Set((map.events?.() || []).filter(item => !item._erased &&
@@ -1934,13 +1935,13 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const transport = step.entrance.transport;
     const path = transport ? vehicleRouteActions(step.entrance) :
       routePlanner.walkTo(data, mapPassability(data, true), [player.x, player.y], step.entrance.stand, blocked);
-    if (!path) throw new Error("入口站位已无法到达，请重新查询路线。");
+    if (!path) throw new Error(t("入口站位已无法到达，请重新查询路线。"));
     const firstAction = transport?.legs[0];
     const riding = firstAction && ["ride", "leave"].includes(firstAction.action) ? firstAction.kind : null;
     routeWalk = { mapId: start.id, x: player.x, y: player.y, path, index: 0, face: step.entrance.face, step, transport, riding };
     if (!canContinueRoute()) {
       routeWalk = null;
-      throw new Error("请等当前操作结束后开始步行。");
+      throw new Error(t("请等当前操作结束后开始步行。"));
     }
     g.$gameTemp?.clearDestination?.();
   }
@@ -1948,22 +1949,22 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
   function walkToRouteEntrance(token, follow) {
     const entrance = routeEntrance;
     if (!entrance || token !== entrance.token || typeof g.Game_Player?.prototype?.moveByInput !== "function") {
-      throw new Error("请重新查询路线后开始步行。");
+      throw new Error(t("请重新查询路线后开始步行。"));
     }
     if (follow && (typeof g.Game_Player.prototype.performTransfer !== "function" ||
         entrance.steps.some(step => !step.entrance.checked || (step.entrance.transport && !vehicleRouteActions(step.entrance))))) {
-      throw new Error("这条路线无法连续导航。");
+      throw new Error(t("这条路线无法连续导航。"));
     }
     const { start, steps } = entrance;
     const facing = [2, 4, 6, 8].indexOf(g.$gamePlayer.direction?.());
     if ((facing < 0 ? null : facing) !== start.facing || Boolean(g.$gamePlayer.isDirectionFixed?.()) !== start.fixed) {
-      throw new Error("当前朝向已变化，请重新查询路线。");
+      throw new Error(t("当前朝向已变化，请重新查询路线。"));
     }
     beginRouteWalk(steps[0], start);
     routeGuide = follow ? { steps, index: 0, arrived: null } : null;
     const transport = Boolean(steps[0].entrance.transport);
-    routeNotice(follow ? `开始第 1 / ${steps.length} 段${transport ? "载具导航" : "步行"}。` :
-      transport ? "正在乘坐载具前往入口。" : "正在步行到入口。", true);
+    routeNotice(follow ? t("开始第 1 / {arg1} 段{arg2}。", { arg1: steps.length, arg2: transport ? t("载具导航") : t("步行") }) :
+      transport ? t("正在乘坐载具前往入口。") : t("正在步行到入口。"), true);
     routeEntrance = null;
     return { close: true };
   }
@@ -2002,7 +2003,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     } else if (section === "parameters") {
       const member = actor(request.actor);
       rows = Array.from({ length: 8 }, (_, id) => ({
-        id, name: g.TextManager?.param?.(id) || ["最大 HP", "最大 MP", "攻击", "防御", "魔攻", "魔防", "敏捷", "幸运"][id],
+        id, name: g.TextManager?.param?.(id) || [t("最大 HP"), t("最大 MP"), t("攻击"), t("防御"), t("魔攻"), t("魔防"), t("敏捷"), t("幸运")][id],
         value: member.param(id), editable: true, min: member.paramMin(id), max: member.paramMax(id),
         bonus: Number.isSafeInteger(member._paramPlus?.[id]) ? member._paramPlus[id] : null
       }));
@@ -2029,7 +2030,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
           value: member.isLearnedSkill(skill.id), editable: true }] : []);
     } else if (section === "selfSwitches") {
       rows = map.events().flatMap(event => ["A", "B", "C", "D"].map(letter => ({
-        id: event.eventId(), name: `${event.event()?.name || "事件"} · ${letter}`, letter,
+        id: event.eventId(), name: `${event.event()?.name || t("事件")} · ${letter}`, letter,
         value: g.$gameSelfSwitches.value([map.mapId(), event.eventId(), letter]), editable: true
       })));
     } else if (section === "maps") {
@@ -2042,7 +2043,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       rows = (g.$dataCommonEvents || []).slice(1).flatMap(event =>
         event?.name ? [{ id: event.id, ...catalogLabel("commonevents", event.id, event.name), length: event.list?.length ?? 0 }] : []);
     } else {
-      throw new Error("无此工具");
+      throw new Error(t("无此工具"));
     }
     if (request.ownedOnly === true && ["states", "skills"].includes(section)) rows = rows.filter(row => row.value);
     const normalize = text => text.normalize("NFC").toLowerCase();
@@ -2067,7 +2068,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
 
   function captureRawBackup(timed = false) {
     if (!g.JsonEx?.stringify || !g.ConfigManager?.makeData || !g.DataManager?.makeSaveContents) {
-      throw new Error("当前游戏无法生成原始存档。");
+      throw new Error(t("当前游戏无法生成原始存档。"));
     }
     const system = g.$gameSystem;
     const saveFields = ["_saveCount", "_versionId", "_framesOnSave", "_sceneFramesOnSave", "_bgmOnSave", "_bgsOnSave"];
@@ -2088,7 +2089,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     const config = JSON.stringify(g.ConfigManager.makeData());
     const bytes = new TextEncoder();
     if (bytes.encode(contents).length > 16 * 1024 * 1024 || bytes.encode(config).length > 2 * 1024 * 1024 ||
-        bytes.encode(global).length > 2 * 1024 * 1024) throw new Error("存档过大，无法导出。");
+        bytes.encode(global).length > 2 * 1024 * 1024) throw new Error(t("存档过大，无法导出。"));
     const mapId = g.$gameMap.mapId();
     return { contents, global, config, mapName: g.$gameMap.displayName?.() || g.$dataMapInfos?.[mapId]?.name || "",
       playtime: g.$gameSystem.playtime?.() };
@@ -2115,7 +2116,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         if (!filterIds.has(filter)) filterIds.set(filter, ++nextFilterId);
         const id = filterIds.get(filter);
         if (!attached.has(id)) attached.set(id, { filter, id,
-          name: String(filter.constructor?.name || "滤镜").slice(0, 80),
+          name: String(filter.constructor?.name || t("滤镜")).slice(0, 80),
           target: String(node.name || node.constructor?.name || "").slice(0, 80), enabled: filter.enabled });
       }
     }
@@ -2129,7 +2130,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     if (action === "render-filters") return { rows: [...currentFilters().values()].map(({ filter, ...row }) => row) };
     if (action === "render-filter-toggle") {
       const row = currentFilters().get(id);
-      if (!row || typeof value !== "boolean") throw new Error("当前场景的滤镜已变化，请刷新后再试。");
+      if (!row || typeof value !== "boolean") throw new Error(t("当前场景的滤镜已变化，请刷新后再试。"));
       row.filter.enabled = value;
       return {};
     }
@@ -2140,16 +2141,16 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
           g.SceneManager.isSceneChanging?.() || g.$gamePlayer?.isTransferring?.() || isAutoSaving ||
           !g.JsonEx?.parse || !g.DataManager?.extractSaveContents || !g.DataManager?.createGameObjects ||
           !g.SceneManager.goto || !g.Scene_Load?.prototype.reloadMapIfUpdated) {
-        throw new Error("请回到地图或标题画面，并等待场景切换或自动存档结束。");
+        throw new Error(t("请回到地图或标题画面，并等待场景切换或自动存档结束。"));
       }
-      if (typeof request.contents !== "string" || request.contents.length > 16 * 1024 * 1024) throw new Error("存档过大，无法读取。");
+      if (typeof request.contents !== "string" || request.contents.length > 16 * 1024 * 1024) throw new Error(t("存档过大，无法读取。"));
       const contents = g.JsonEx.parse(request.contents);
       if (!contents || !["system", "screen", "timer", "switches", "variables", "selfSwitches", "actors", "party", "map", "player"]
         .every(key => Object.hasOwn(contents, key) && contents[key] && typeof contents[key] === "object") ||
         typeof contents.system.versionId !== "function" || typeof contents.map.mapId !== "function" ||
-        typeof contents.player.reserveTransfer !== "function") throw new Error("原始存档缺少必要的游戏数据。");
+        typeof contents.player.reserveTransfer !== "function") throw new Error(t("原始存档缺少必要的游戏数据。"));
       const mapId = contents.map.mapId();
-      if (!Number.isInteger(mapId) || mapId < 1 || !g.$dataMapInfos?.[mapId]) throw new Error("原始存档里的地图不在当前游戏中。");
+      if (!Number.isInteger(mapId) || mapId < 1 || !g.$dataMapInfos?.[mapId]) throw new Error(t("原始存档里的地图不在当前游戏中。"));
       if (request.validateOnly === true) return {};
       stopRouteWalk();
       g.DataManager.createGameObjects();
@@ -2162,13 +2163,13 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     if (action === "raw-backup") {
       if (!(g.Scene_Map && g.SceneManager?._scene instanceof g.Scene_Map) ||
           g.SceneManager.isSceneChanging?.() || g.$gamePlayer?.isTransferring?.() || isAutoSaving) {
-        throw new Error("请进入地图并等待场景切换或自动存档结束。");
+        throw new Error(t("请进入地图并等待场景切换或自动存档结束。"));
       }
       return captureRawBackup();
     }
     if (action === "translation-status") return { bundled: bundledTranslation() };
     if (action === "translation-extract") {
-      if (bundledTranslation()) throw new Error("此游戏正在使用自带的翻译插件。请从游戏卡片提取原始数据。");
+      if (bundledTranslation()) throw new Error(t("此游戏正在使用自带的翻译插件。请从游戏卡片提取原始数据。"));
       return { entries: extract().map(text => [text, translations.get(text) ?? ""]) };
     }
     if (action === "translation-log") {
@@ -2201,7 +2202,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       return { showOriginal };
     }
     if (action === "translation-live") {
-      if (request.enabled === true && bundledTranslation()) throw new Error("此游戏正在使用自带的翻译插件。");
+      if (request.enabled === true && bundledTranslation()) throw new Error(t("此游戏正在使用自带的翻译插件。"));
       liveEnabled = request.enabled === true;
       liveGeneration++;
       pendingTranslations.clear();
@@ -2213,7 +2214,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     }
     if (action === "audio-play") {
       if (typeof value !== "string" || value.length > 255 || !value || /[\p{C}\\/]/u.test(value) || !g.AudioManager) {
-        throw new Error("无效的曲目");
+        throw new Error(t("无效的曲目"));
       }
       if (!previewBgm) previousBgm = g.AudioManager.saveBgm();
       g.AudioManager.playBgm({ name: value, volume: 90, pitch: 100, pan: 0 });
@@ -2230,7 +2231,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       return {};
     }
     if (action === "retry-resource") {
-      if (!canRetryResource()) throw new Error("当前没有可重试的资源加载错误。");
+      if (!canRetryResource()) throw new Error(t("当前没有可重试的资源加载错误。"));
       const manager = g.SceneManager;
       if (resourceFailure && resourceFailure.scene === manager?._scene &&
           typeof manager?.resume === "function" && typeof g.Graphics?.eraseError === "function") {
@@ -2246,7 +2247,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     }
     if (action === "resource-fallback") {
       if (!resourceDefaults || !["missingImageFallback", "missingAudioFallback"].includes(section) || typeof value !== "boolean") {
-        throw new Error("无效的资源补救选项。");
+        throw new Error(t("无效的资源补救选项。"));
       }
       resourceDefaults[section] = value;
       return {};
@@ -2273,7 +2274,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     if (action === "play-preset-read") return { preset: validatePlayPreset(options) };
     if (action === "play-preset-apply") {
       const preset = validatePlayPreset(request.preset);
-      if (!preset) throw new Error("游玩方案无效");
+      if (!preset) throw new Error(t("游玩方案无效"));
       options.fontOffset = 0;
       options.warnLowFps = true;
       options.experienceRate = 1;
@@ -2304,13 +2305,13 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         g.$gameTemp?.clearDestination?.();
       } else if (section === "resourceLocks") {
         const validated = validatePlayPreset({ ...options, resourceLocks: value });
-        if (!validated) throw new Error("无效的角色资源锁定");
+        if (!validated) throw new Error(t("无效的角色资源锁定"));
         options.resourceLocks = validated.resourceLocks;
         refreshResourceLocks();
       } else if (section === "animationMode" && ["normal", "fast", "always"].includes(value)) {
         options.animationMode = value;
       } else if (section === "boost") {
-        if (!["", "Control", "Shift"].includes(request.key) || ![2, 3, 4, 5].includes(value)) throw new Error("无效的加速键");
+        if (!["", "Control", "Shift"].includes(request.key) || ![2, 3, 4, 5].includes(value)) throw new Error(t("无效的加速键"));
         options.boostKey = request.key;
         options.boostSpeed = value;
         boosting = false;
@@ -2323,17 +2324,17 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
           const choices = scene?._choiceListWindow ?? scene?._messageWindow?._choiceWindow;
           if (choices?.visible) choices.refresh?.();
         }
-      } else throw new Error("无效的游戏选项");
+      } else throw new Error(t("无效的游戏选项"));
       return { ...options };
     }
-    if (action === "map-route-stop") { stopRouteWalk("已停止路线导航。"); return {}; }
+    if (action === "map-route-stop") { stopRouteWalk(t("已停止路线导航。")); return {}; }
     needGame();
     if (action === "lock-preset-read") return { locks: [...locked.values()] };
     if (action === "lock-preset-apply") {
       const only = request.sections ?? (request.section ? [request.section] : null);
       if (only !== null && (!Array.isArray(only) || !only.length || only.length > 2 || new Set(only).size !== only.length ||
-          only.some(kind => !["variables", "switches"].includes(kind)))) throw new Error("MTool 锁定文件类别不一致");
-      if (!lockPresetFits(request.locks, only)) throw new Error("锁定方案无效");
+          only.some(kind => !["variables", "switches"].includes(kind)))) throw new Error(t("MTool 锁定文件类别不一致"));
+      if (!lockPresetFits(request.locks, only)) throw new Error(t("锁定方案无效"));
       for (const { section, id, value } of request.locks) validateLockTarget(section, id, value);
       if (only) {
         for (const [key, entry] of locked) {
@@ -2352,20 +2353,20 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       })) };
     }
     if (action === "map-toggle-event-switches") {
-      if (request.mapId !== g.$gameMap.mapId()) throw new Error("请在当前游戏地图切换事件条件。");
+      if (request.mapId !== g.$gameMap.mapId()) throw new Error(t("请在当前游戏地图切换事件条件。"));
       const events = g.$gameMap.events().filter(event => !event._erased);
       return toggleEventSwitches(events, request.mapId, request.kind);
     }
     if (["event-conditions", "event-self-switches", "event-satisfy-page", "event-toggle-conditions"].includes(action)) {
-      if (request.mapId !== g.$gameMap.mapId()) throw new Error("地图已更换，请重新查看事件。");
+      if (request.mapId !== g.$gameMap.mapId()) throw new Error(t("地图已更换，请重新查看事件。"));
       const event = g.$gameMap.event(integer(id, 1, 999999));
-      if (!event || event._erased) throw new Error("事件已离开当前地图。");
+      if (!event || event._erased) throw new Error(t("事件已离开当前地图。"));
       if (action === "event-conditions") return { pages: eventConditions(event.event(), request.mapId, id, event) };
       if (action === "event-satisfy-page") return satisfyEventPage(event, request.page, request.mapId);
       if (action === "event-toggle-conditions") {
         return toggleEventSwitches([event], request.mapId, request.kind, request.key, id);
       }
-      if (typeof value !== "boolean") throw new Error("请选择开关状态。");
+      if (typeof value !== "boolean") throw new Error(t("请选择开关状态。"));
       for (const letter of ["A", "B", "C", "D"]) {
         g.$gameSelfSwitches.setValue([request.mapId, id, letter], value);
       }
@@ -2375,7 +2376,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       const interpreter = g.$gameMap._interpreter;
       if (!interpreter?.isRunning?.() || interpreter.eventId() !== id || interpreter._index !== request.index ||
           (request.token !== undefined && !runningInterpreters().some(item => item.interpreter === interpreter && item.token === request.token))) {
-        throw new Error("事件状态已变化，请刷新后再试");
+        throw new Error(t("事件状态已变化，请刷新后再试"));
       }
       interpreter.clear();
       return {};
@@ -2385,7 +2386,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     }
     if (action === "interpreter-commands") {
       const selected = runningInterpreters().find(item => item.token === request.token);
-      if (!selected) throw new Error("事件状态已变化，请刷新后再试");
+      if (!selected) throw new Error(t("事件状态已变化，请刷新后再试"));
       const { interpreter, index, length } = selected;
       const size = 24;
       const current = Math.min(Math.max(0, index), Math.max(0, length - 1));
@@ -2397,13 +2398,13 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     if (action === "interpreter-jump") {
       const selected = runningInterpreters().find(item => item.token === request.token);
       if (!selected || selected.index !== request.expectedIndex || selected.index < 0 || selected.index >= selected.length) {
-        throw new Error("事件状态已变化，请刷新后再试");
+        throw new Error(t("事件状态已变化，请刷新后再试"));
       }
       const { interpreter, length } = selected;
       if (typeof interpreter.jumpTo !== "function" || typeof interpreter.setWaitMode !== "function" ||
           interpreter._childInterpreter?.isRunning?.() ||
           g.SceneManager?.isSceneChanging?.() || g.$gamePlayer?.isTransferring?.() || g.$gameMessage?.isBusy?.()) {
-        throw new Error("请先结束当前对话、传送或子事件");
+        throw new Error(t("请先结束当前对话、传送或子事件"));
       }
       const index = integer(request.index, 0, length - 1);
       interpreter.jumpTo(index);
@@ -2415,12 +2416,12 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       const map = await selectedMap(request.mapId);
       const event = (Array.isArray(map.events) ? map.events : []).find(entry => entry?.id === id);
       const page = event?.pages?.[integer(request.page, 1, event?.pages?.length || 0) - 1];
-      if (!Array.isArray(page?.list)) throw new Error("找不到所选事件页的指令");
+      if (!Array.isArray(page?.list)) throw new Error(t("找不到所选事件页的指令"));
       return authoredCommands(page.list, request.offset, { mapId: request.mapId, map, eventId: id });
     }
     if (action === "common-event-commands") {
       const event = existing(g.$dataCommonEvents, id);
-      if (!Array.isArray(event.list)) throw new Error("找不到所选公共事件的指令。");
+      if (!Array.isArray(event.list)) throw new Error(t("找不到所选公共事件的指令。"));
       return authoredCommands(event.list, request.offset);
     }
     if (action === "event-page-start" || action === "common-event-start") {
@@ -2430,7 +2431,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         g.SceneManager._scene === scene && g.$gameMap.mapId() === mapId &&
         !g.SceneManager.isSceneChanging?.() && !g.$gamePlayer?.isTransferring?.() &&
         !g.$gameParty.inBattle?.() && !g.$gameMessage?.isBusy?.();
-      if (!readyToRun()) throw new Error("请等当前游戏操作结束后再运行事件。");
+      if (!readyToRun()) throw new Error(t("请等当前游戏操作结束后再运行事件。"));
       integer(id, 1, 999999);
       let list;
       let eventId = 0;
@@ -2440,21 +2441,21 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         let event;
         if (request.mapId !== mapId) {
           const map = await selectedMap(request.mapId);
-          if (!readyToRun()) throw new Error("当前地图或场景已变化，请重新选择事件。");
+          if (!readyToRun()) throw new Error(t("当前地图或场景已变化，请重新选择事件。"));
           event = Array.isArray(map.events) ? map.events.find(entry => entry?.id === id) : null;
         } else {
           const current = g.$gameMap.event(id);
           if (current && !current._erased) event = current.event();
           eventId = id;
         }
-        if (!Array.isArray(event?.pages)) throw new Error("找不到所选事件。");
+        if (!Array.isArray(event?.pages)) throw new Error(t("找不到所选事件。"));
         list = event.pages[integer(request.page, 1, event.pages.length) - 1]?.list;
       }
-      if (!Array.isArray(list) || !list.length) throw new Error("找不到所选事件的指令。");
+      if (!Array.isArray(list) || !list.length) throw new Error(t("找不到所选事件的指令。"));
       const index = integer(request.index, 0, list.length - 1);
       const interpreter = g.$gameMap._interpreter;
-      if (interpreter?.isRunning?.()) throw new Error("当前已有事件在执行。");
-      if (!interpreter?.setup) throw new Error("此地图缺少事件解释器。");
+      if (interpreter?.isRunning?.()) throw new Error(t("当前已有事件在执行。"));
+      if (!interpreter?.setup) throw new Error(t("此地图缺少事件解释器。"));
       stopRouteWalk();
       interpreter.setup(list, eventId);
       interpreter._index = index;
@@ -2462,7 +2463,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     }
     if (action === "autosave") {
       const mode = request.mode ?? "slot";
-      if (!["slot", "backup"].includes(mode)) throw new Error("请选择存档目标。");
+      if (!["slot", "backup"].includes(mode)) throw new Error(t("请选择存档目标。"));
       const seconds = value === 0 ? 0 : integer(value, 30, 3600);
       const slot = mode === "slot" ? integer(request.slot, 1, g.DataManager.maxSavefiles()) : options.autoSaveSlot;
       options.autoSaveSlot = slot;
@@ -2478,7 +2479,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         skill: "Scene_Skill", options: "Scene_Options", debug: "Scene_Debug", load: "Scene_Load", save: "Scene_Save" };
       const next = Object.hasOwn(scenes, section) && g[scenes[section]];
       if (!next || !(g.Scene_Map && g.SceneManager?._scene instanceof g.Scene_Map) || g.SceneManager.isSceneChanging?.()) {
-        throw new Error("请在地图上打开此界面");
+        throw new Error(t("请在地图上打开此界面"));
       }
       g.SceneManager.push(next);
       return { close: true };
@@ -2487,34 +2488,34 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       const manager = g.SceneManager;
       if (section === "close-layer") {
         const windows = manager?._scene?._windowLayer?.children;
-        if (!Array.isArray(windows) || manager.isSceneChanging?.()) throw new Error("当前场景没有可关闭的窗口层。");
+        if (!Array.isArray(windows) || manager.isSceneChanging?.()) throw new Error(t("当前场景没有可关闭的窗口层。"));
         for (const window of windows.slice()) {
           if ((g.Window && window instanceof g.Window) || window?._isWindow === true) window.close?.();
         }
         return {};
       }
       if (!manager?._scene || manager.isSceneChanging?.() || g.$gameParty.inBattle?.() || g.$gamePlayer.isTransferring?.()) {
-        throw new Error("请等战斗或场景切换结束后再使用。");
+        throw new Error(t("请等战斗或场景切换结束后再使用。"));
       }
       if (section === "return-map" || section === "title" || section === "pop") {
         if (section === "pop") {
-          if (!manager._stack?.length) throw new Error("没有上一个游戏界面。");
+          if (!manager._stack?.length) throw new Error(t("没有上一个游戏界面。"));
           manager.pop();
         } else {
           stopRouteWalk();
           const target = section === "title" ? g.Scene_Title : g.Scene_Map;
-          if (!target) throw new Error("当前游戏缺少该界面。");
+          if (!target) throw new Error(t("当前游戏缺少该界面。"));
           if (manager._scene instanceof target) return { close: true };
           manager.clearStack?.();
           manager.goto(target);
         }
         return { close: true };
       }
-      if (!g.Scene_Map || !(manager._scene instanceof g.Scene_Map)) throw new Error("请在地图上使用该操作。");
+      if (!g.Scene_Map || !(manager._scene instanceof g.Scene_Map)) throw new Error(t("请在地图上使用该操作。"));
       if (section === "resume-error") {
         const graphics = g.Graphics;
         if (mapFailure?.scene !== manager._scene || !manager.resume ||
-            (!graphics?.eraseError && !graphics?.eraseLoadingError)) throw new Error("没有可恢复的地图错误。");
+            (!graphics?.eraseError && !graphics?.eraseLoadingError)) throw new Error(t("没有可恢复的地图错误。"));
         const styles = mapFailure.canvas;
         mapFailure = null;
         g.Input?.clear?.();
@@ -2532,7 +2533,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       if (section === "close-message") {
         const scene = manager._scene;
         const message = scene._messageWindow;
-        if (!message?.terminateMessage && !g.$gameMessage?.clear) throw new Error("当前地图没有可关闭的对话窗口。");
+        if (!message?.terminateMessage && !g.$gameMessage?.clear) throw new Error(t("当前地图没有可关闭的对话窗口。"));
         const windows = message?.subWindows?.() || [scene._choiceListWindow, scene._numberInputWindow, scene._eventItemWindow];
         for (const item of windows) {
           item?.deactivate?.();
@@ -2559,13 +2560,13 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
           character.processRouteEnd();
           character._waitCount = 0;
         }
-      } else throw new Error("当前游戏不支持该操作。");
+      } else throw new Error(t("当前游戏不支持该操作。"));
       return {};
     }
     if (action === "lock") {
       if (!(["gold", "variables", "switches"].includes(section) || Object.hasOwn(inventory, section)) ||
         typeof request.enabled !== "boolean") {
-        throw new Error("此项无法锁定");
+        throw new Error(t("此项无法锁定"));
       }
       const key = lockedKey(section, id);
       if (request.enabled) {
@@ -2588,7 +2589,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     if (action === "followers") {
       const followers = g.$gamePlayer.followers?.();
       if (typeof value !== "boolean" || !followers?.isVisible || !g.$gamePlayer.showFollowers || !g.$gamePlayer.hideFollowers) {
-        throw new Error("当前游戏无法调整跟随者。");
+        throw new Error(t("当前游戏无法调整跟随者。"));
       }
       if (value) g.$gamePlayer.showFollowers();
       else g.$gamePlayer.hideFollowers();
@@ -2596,10 +2597,10 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       return {};
     }
     if (action === "game-system-flag") {
-      if (!Object.hasOwn(systemFlags, section) || typeof value !== "boolean") throw new Error("游戏设置无效。");
+      if (!Object.hasOwn(systemFlags, section) || typeof value !== "boolean") throw new Error(t("游戏设置无效。"));
       const method = `${value ? "enable" : "disable"}${systemFlags[section]}`;
       const system = g.$gameSystem;
-      if (typeof system[method] !== "function") throw new Error("当前游戏无法修改此设置。");
+      if (typeof system[method] !== "function") throw new Error(t("当前游戏无法修改此设置。"));
       system[method]();
       return {};
     }
@@ -2654,7 +2655,7 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     if (action === "map-route") return planMapRoute(id);
     if (action === "map-route-walk") return walkToRouteEntrance(request.token, request.follow === true);
     if (action === "battle") {
-      if (!g.$gameParty.inBattle() || !g.BattleManager?.isInputting?.()) throw new Error("请在战斗指令界面使用");
+      if (!g.$gameParty.inBattle() || !g.BattleManager?.isInputting?.()) throw new Error(t("请在战斗指令界面使用"));
       if (value === "win") {
         g.$gameTroop.members().forEach(enemy => enemy.setHp(0));
         g.BattleManager.processVictory();
@@ -2666,18 +2667,18 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
         for (const battler of targets) {
           battler.setHp(value === "enemies-full" ? battler.mhp : value === "party-zero" ? 0 : 1);
         }
-      } else throw new Error("无效的战斗操作");
+      } else throw new Error(t("无效的战斗操作"));
       return {};
     }
     if (action === "save") {
-      if (g.$gameParty.inBattle()) throw new Error("请在地图上保存进度");
+      if (g.$gameParty.inBattle()) throw new Error(t("请在地图上保存进度"));
       await saveGame(integer(value, 1, g.DataManager.maxSavefiles()));
       return {};
     }
     if (action === "transfer" || action === "transfer-variables") {
-      if (g.$gameParty.inBattle()) throw new Error("请在地图上使用传送");
+      if (g.$gameParty.inBattle()) throw new Error(t("请在地图上使用传送"));
       const destination = action === "transfer" ? { mapId: id, x: request.x, y: request.y } : variableDestination(request.variableIds);
-      if (!destination) throw new Error("当前变量没有指向有效的地图坐标");
+      if (!destination) throw new Error(t("当前变量没有指向有效的地图坐标"));
       const map = await selectedMap(destination.mapId);
       const x = integer(destination.x, 0, map.width - 1);
       const y = integer(destination.y, 0, map.height - 1);
@@ -2685,27 +2686,27 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       return {};
     }
     if (action === "event-transfer") {
-      if (g.$gameParty.inBattle()) throw new Error("请在地图上使用传送");
-      if (request.mapId !== g.$gameMap.mapId()) throw new Error("地图已更换，请重新查看事件。");
+      if (g.$gameParty.inBattle()) throw new Error(t("请在地图上使用传送"));
+      if (request.mapId !== g.$gameMap.mapId()) throw new Error(t("地图已更换，请重新查看事件。"));
       const event = g.$gameMap.event(integer(id, 1, 999999));
-      if (!event) throw new Error("事件已离开当前地图");
+      if (!event) throw new Error(t("事件已离开当前地图"));
       g.$gamePlayer.reserveTransfer(g.$gameMap.mapId(), event.x, event.y, 0, 0);
       return {};
     }
     if (action === "common-event") {
-      if (g.$gameParty.inBattle() || g.$gameMap.isEventRunning?.()) throw new Error("请等待当前事件或战斗结束");
+      if (g.$gameParty.inBattle() || g.$gameMap.isEventRunning?.()) throw new Error(t("请等待当前事件或战斗结束"));
       existing(g.$dataCommonEvents, id);
       g.$gameTemp.reserveCommonEvent(id);
       return {};
     }
     if (action === "inventory-delta") {
-      if (!Object.hasOwn(inventory, section) || ![-100, -1, 1, 100].includes(value)) throw new Error("无效的数量调整");
-      if (locked.has(lockedKey(section, id))) throw new Error("请先解除此项目的锁定");
+      if (!Object.hasOwn(inventory, section) || ![-100, -1, 1, 100].includes(value)) throw new Error(t("无效的数量调整"));
+      if (locked.has(lockedKey(section, id))) throw new Error(t("请先解除此项目的锁定"));
       const item = existing(g[inventory[section]], id);
       g.$gameParty.gainItem(item, value, false);
       return { value: g.$gameParty.numItems(item) };
     }
-    if (action !== "set") throw new Error("无效的游戏操作");
+    if (action !== "set") throw new Error(t("无效的游戏操作"));
     if (section === "gold") {
       const party = g.$gameParty;
       const actual = integer(value, 0, party.maxGold());
@@ -2718,14 +2719,14 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       const prepared = typeof value === "number" ? Math.floor(value) : value;
       const actual = copyLockVariable(prepared);
       if (section === "switches" ? typeof actual !== "boolean" : actual === undefined) {
-        throw new Error("无效的变量或开关值");
+        throw new Error(t("无效的变量或开关值"));
       }
       const entry = locked.get(lockedKey(section, id));
       if (entry) entry.value = actual;
       target.setValue(id, actual);
     } else if (section === "selfSwitches") {
       if (!g.$gameMap.event(id) || !["A", "B", "C", "D"].includes(request.letter) || typeof value !== "boolean") {
-        throw new Error("无效的独立开关");
+        throw new Error(t("无效的独立开关"));
       }
       g.$gameSelfSwitches.setValue([g.$gameMap.mapId(), id, request.letter], value);
     } else if (Object.hasOwn(inventory, section)) {
@@ -2738,14 +2739,14 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
     } else if (section === "actors") {
       const member = actor(id);
       if (request.field === "name" || request.field === "nickname") {
-        if (typeof value !== "string" || value.length > 100 || /[\r\n\x00]/.test(value)) throw new Error("角色名称长度或格式无效");
+        if (typeof value !== "string" || value.length > 100 || /[\r\n\x00]/.test(value)) throw new Error(t("角色名称长度或格式无效"));
         if (request.field === "name") {
           member.setName(value);
           g.$gamePlayer?.refresh?.();
         } else member.setNickname(value);
         return {};
       }
-      if (!Object.hasOwn(actorFields, request.field)) throw new Error("无效的角色属性");
+      if (!Object.hasOwn(actorFields, request.field)) throw new Error(t("无效的角色属性"));
       member[actorFields[request.field]](integer(value, request.field === "level" ? 1 : 0, Number.MAX_SAFE_INTEGER), false);
     } else if (section === "parameters") {
       const member = actor(request.actor);
@@ -2753,39 +2754,39 @@ function createRuntimeTools(g, readMap, saveGame, initialTranslations, requestTr
       setActorParameter(member, param, value, request.field);
     } else if (section === "classes") {
       existing(g.$dataClasses, id);
-      if (g.$gameParty.inBattle()) throw new Error("请在地图上更换职业");
+      if (g.$gameParty.inBattle()) throw new Error(t("请在地图上更换职业"));
       const keepExp = request.keepExp ?? true;
-      if (typeof keepExp !== "boolean") throw new Error("请选择是否保留当前经验");
+      if (typeof keepExp !== "boolean") throw new Error(t("请选择是否保留当前经验"));
       actor(request.actor).changeClass(id, keepExp);
     } else if (section === "skills") {
       existing(g.$dataSkills, id);
       const member = actor(request.actor);
-      if (typeof value !== "boolean") throw new Error("请选择学习或遗忘");
+      if (typeof value !== "boolean") throw new Error(t("请选择学习或遗忘"));
       if (value) member.learnSkill(id);
       else member.forgetSkill(id);
     } else if (section === "states") {
       const state = existing(g.$dataStates, id);
       const member = actor(request.actor);
-      if (typeof value !== "boolean") throw new Error("请选择添加或移除状态");
-      if (value && state.removeAtBattleEnd === true && !g.$gameParty.inBattle()) throw new Error("此状态只能在战斗中添加");
+      if (typeof value !== "boolean") throw new Error(t("请选择添加或移除状态"));
+      if (value && state.removeAtBattleEnd === true && !g.$gameParty.inBattle()) throw new Error(t("此状态只能在战斗中添加"));
       if (value) member.addState(id);
       else member.removeState(id);
     } else if (section === "formation") {
       existing(g.$dataActors, id);
       const party = g.$gameParty;
-      if (party.inBattle()) throw new Error("请在地图上调整队伍");
+      if (party.inBattle()) throw new Error(t("请在地图上调整队伍"));
       const members = party.members();
       if (typeof value === "boolean") {
         if (value) party.addActor(id);
         else if (members.length > 1) party.removeActor(id);
-        else throw new Error("请至少保留一位队伍成员");
+        else throw new Error(t("请至少保留一位队伍成员"));
       } else {
         const current = members.findIndex(member => member.actorId() === id);
-        if (current < 0) throw new Error("角色不在当前队伍中");
+        if (current < 0) throw new Error(t("角色不在当前队伍中"));
         party.swapOrder(current, integer(value, 1, members.length) - 1);
       }
     } else {
-      throw new Error("无此工具");
+      throw new Error(t("无此工具"));
     }
     return {};
   }

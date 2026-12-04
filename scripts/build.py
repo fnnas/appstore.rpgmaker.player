@@ -1,4 +1,4 @@
-"""Build a deterministic fnOS FPK from this checkout using Python 3."""
+"""Build a deterministic FPK from this checkout using Python 3."""
 import argparse
 import gzip
 import hashlib
@@ -81,6 +81,7 @@ def build(output, local_sdk, local_regex=None, local_lz_string=None):
     runtime.update(bundled_dependency("lz-string", LZ_STRING_URL, LZ_STRING_HASH, ("libs/lz-string.js",), local_lz_string))
     runtime["public/trim-web-app.js"] = sdk(local_sdk)
     content = sources(ROOT / "package")
+    content["i18n/en-US"] = content["i18n/en"]
     for size, filename in [(64, "ICON.PNG"), (256, "ICON_256.PNG")]:
         runtime[f"ui/images/icon_{size}.png"] = content[filename]
     content["app.tgz"] = app = archive(runtime)

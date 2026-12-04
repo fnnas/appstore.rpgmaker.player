@@ -1,5 +1,5 @@
 // Runs in the game iframe against a snapshot of the current game state.
-export function createMapRoutePlanner() {
+export function createMapRoutePlanner(t = key => key) {
   const maxStates = 300;
   const maxMaps = 60;
   const maxCommands = 30000;
@@ -567,7 +567,7 @@ export function createMapRoutePlanner() {
             if (choice.code === 404) break;
             if (choice.code === 402 || choice.code === 403) {
               if (paths.length >= 24) { tracked.limited = true; break; }
-              const label = choice.code === 403 ? "取消" : String(choice.parameters?.[1] || "").slice(0, 100);
+              const label = choice.code === 403 ? t("取消") : String(choice.parameters?.[1] || "").slice(0, 100);
               paths.push({ frames: [...state.frames.slice(0, -1).map(item => ({ ...item })), { ...frame, index: next + 1 }],
                 changes: new Map(state.changes), choices: [...state.choices, label],
                 destination: state.destination, vehicleChanges: new Map(state.vehicleChanges), movements: [...state.movements],
@@ -668,7 +668,7 @@ export function createMapRoutePlanner() {
     function load(id) {
       let timer;
       return Promise.race([Promise.resolve().then(() => readMap(id)), new Promise((resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("地图读取超时")), Math.max(0, deadline - performance.now()));
+        timer = setTimeout(() => reject(new Error(t("地图读取超时"))), Math.max(0, deadline - performance.now()));
       })]).finally(() => clearTimeout(timer));
     }
     async function ensureMap(id) {

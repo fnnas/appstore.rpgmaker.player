@@ -6,12 +6,15 @@
     removeEventListener("message", initialize);
     run(event.data, event.ports[0]).catch(error => {
       event.ports[0].postMessage({ type: "error", message: String(error.message || error) });
-      document.body.textContent = "游戏启动失败。";
+      document.body.textContent = formatMessage(event.data.messages, "游戏启动失败。");
     });
   });
   postReady();
 
   async function run(config, port) {
+    let messages = config.messages;
+    const t = (key, values) => formatMessage(messages, key, values);
+    document.documentElement.lang = config.locale || "zh-CN";
     let number = 0;
     const pending = new Map();
     const textFilters = createMCenterTextFilters();
@@ -30,7 +33,7 @@
           JSON.stringify(value) ?? String(value);
         return formatted.slice(0, 1200);
       } catch {
-        return typeof value === "object" ? "[对象]" : "[无法显示]";
+        return typeof value === "object" ? t("[对象]") : t("[无法显示]");
       }
     }
     function captureConsole(level, args) {
@@ -49,7 +52,7 @@
     async texts => (await rpc("translate-live", { texts })).translations, () => port.postMessage({ type: "tools-open" }),
     config.timedAutoSave, config.fontFamily, (message, active) => port.postMessage({ type: "route-notice", message, active }),
     fps => port.postMessage({ type: "performance-notice", fps }),
-    ({ contents, global, config, mapName, playtime }) => rpc("snapshot-auto", { contents, global, config, mapName, playtime }));
+    ({ contents, global, config, mapName, playtime }) => rpc("snapshot-auto", { contents, global, config, mapName, playtime }), t);
     tools.setShortcuts(config.controls);
     tools.setGamepadAxes(config.controls);
     tools.setBundledTranslation(() => bundledTranslation);
@@ -58,12 +61,17 @@
       const id = ++number;
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new Error("请求超时"));
+        reject(new Error(t("请求超时")));
       }, 30000);
       pending.set(id, { resolve, reject, timer });
       port.postMessage({ id, type, ...data });
     });
     port.onmessage = ({ data }) => {
+      if (data?.type === "app-language") {
+        messages = data.messages;
+        document.documentElement.lang = data.locale;
+        return;
+      }
       if (data?.type === "touch-controls") {
         tools.setTouchKeys(data.keys, data.reset === true);
         return;
@@ -114,14 +122,14 @@
     });
 
     async function runGameConsole(source) {
-      if (typeof source !== "string" || !source.trim() || source.length > 16 * 1024) throw new Error("请输入游戏脚本。");
+      if (typeof source !== "string" || !source.trim() || source.length > 16 * 1024) throw new Error(t("请输入游戏脚本。"));
       captureConsole("input", [source]);
       let timer;
       try {
         const result = await Promise.race([
           Promise.resolve().then(() => (0, eval)(`${source}\n//# sourceURL=GameConsole.js`)),
           new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error("脚本等待结果超时。")), 3000);
+            timer = setTimeout(() => reject(new Error(t("脚本等待结果超时。"))), 3000);
           })
         ]);
         if (result !== undefined) captureConsole("result", [result]);
@@ -148,7 +156,7 @@
           if (!keys.has(key) || typeof value !== "string" || value.length > 256 * 1024) return;
           stored.set(key, value);
           writes = writes.catch(() => {}).then(() => rpc("mcenter-quick-save", { key, value }));
-          void writes.catch(error => report(`快速存读档设置保存失败 · ${error.message}`));
+          void writes.catch(error => report(t("快速存读档设置保存失败 · {arg1}", { arg1: error.message })));
         }
       });
       let activeDialog;
@@ -210,7 +218,7 @@
     async function runMCenterScript(script) {
       if (typeof script?.id !== "string" || !/^[1-9]\d{0,15}$/.test(script.id) ||
           typeof script.code !== "string" || !script.code.length || script.code.length > 96 * 1024) {
-        throw new Error("MCenter 脚本无效");
+        throw new Error(t("MCenter 脚本无效"));
       }
       const sourceName = `\n//# sourceURL=MCenter-${script.id}.js`;
       const messages = [];
@@ -232,7 +240,7 @@
               if (name !== key || typeof value !== "string" || new TextEncoder().encode(value).length > 64 * 1024) return;
               stored = value;
               writes = writes.catch(() => {}).then(() => rpc("mcenter-keymapper", { data: value }));
-              void writes.catch(error => console.warn("MCenter 按键设置保存失败", error.message));
+              void writes.catch(error => console.warn(t("MCenter 按键设置保存失败"), error.message));
             }
           });
           new Function("localStorage", `${script.code}${sourceName}`)(local);
@@ -245,11 +253,11 @@
         const name = script.plugin;
         const manager = window.PluginManager;
         if (!/^[A-Za-z0-9_-]{1,100}$/.test(name) || !manager?.parameters || !manager?.setParameters) {
-          throw new Error("当前游戏无法载入插件。");
+          throw new Error(t("当前游戏无法载入插件。"));
         }
         const key = name.toLowerCase();
         if (installedMCenterPlugins.has(key) || manager._scripts?.some(item => item.toLowerCase() === key)) {
-          return { messages: [`已载入 ${name}`] };
+          return { messages: [t("已载入 {arg1}", { arg1: name })] };
         }
         const defaults = pluginDefaults(script.code);
         const existing = manager.parameters(name);
@@ -266,10 +274,10 @@
       if (script.mode === "dialogue") return { close: true, openDialogue: true, messages };
       if (script.mode === "speed") {
         await tools.run({ action: "option", section: "speed", value: 5 });
-        return { messages: ["游戏速度已设为 5×"] };
+        return { messages: [t("游戏速度已设为 5×")] };
       }
       if (script.mode === "command") {
-        if (!["save", "load"].includes(script.scene)) throw new Error("MCenter 命令无效");
+        if (!["save", "load"].includes(script.scene)) throw new Error(t("MCenter 命令无效"));
         const result = await tools.run({ action: "scene", section: script.scene });
         return { ...result, messages };
       }
@@ -279,7 +287,7 @@
       }
       if (script.mode === "bridge" || script.mode === "hybrid") {
         async function v8Eval(source) {
-          if (typeof source !== "string" || source.length > 96 * 1024) throw new Error("MCenter 游戏脚本参数无效");
+          if (typeof source !== "string" || source.length > 96 * 1024) throw new Error(t("MCenter 游戏脚本参数无效"));
           const result = await (0, eval)(`${source}\n//# sourceURL=MCenter-${script.id}-game.js`);
           return result === undefined ? undefined : JSON.parse(JSON.stringify(result));
         }
@@ -290,7 +298,7 @@
         const names = ["v8Eval", "alert", "showToast", "source"];
         const args = [v8Eval, notify, notify, `${script.code}${sourceName}`];
         if (script.mode === "hybrid") {
-          const unavailable = async () => { throw new Error("当前游戏没有 RGSS 环境。"); };
+          const unavailable = async () => { throw new Error(t("当前游戏没有 RGSS 环境。")); };
           names.push("RGSSEval", "RGSS");
           args.push(unavailable, unavailable);
         }
@@ -300,7 +308,7 @@
           await Promise.race([
             Promise.resolve(wrapper(...args)),
             new Promise((_, reject) => {
-              timer = setTimeout(() => reject(new Error("MCenter 脚本运行超时")), 3000);
+              timer = setTimeout(() => reject(new Error(t("MCenter 脚本运行超时"))), 3000);
             })
           ]);
         } finally {
@@ -337,7 +345,7 @@
     const nativeFetch = window.fetch.bind(window);
     function relative(value, from = base) {
       const url = new URL(String(value), from);
-      if (url.origin !== base.origin || url.username || url.password) throw new Error("游戏请求了外部资源");
+      if (url.origin !== base.origin || url.username || url.password) throw new Error(t("游戏请求了外部资源"));
       return decodeURIComponent(url.pathname.slice(1));
     }
     const mapFile = id => relative(`data/Map${String(id).padStart(3, "0")}.json`);
@@ -394,7 +402,7 @@
         if (!asset) throw error;
         if (!reportedFallbacks.has(file) && reportedFallbacks.size < 12) {
           reportedFallbacks.add(file);
-          const format = image ? "缺失图片已使用透明占位" : "缺失音频已使用静音占位";
+          const format = image ? t("缺失图片已使用透明占位") : t("缺失音频已使用静音占位");
           report(`${format} ${file.slice(-160)}`);
         }
       }
@@ -470,7 +478,7 @@
     const gameFetch = async (input, options = {}) => {
       const url = input?.url || String(input);
       if (/^(blob|data):/.test(url)) return nativeFetch(input, options);
-      if ((options.method || input?.method || "GET").toUpperCase() !== "GET") throw new Error("游戏只可读取资源");
+      if ((options.method || input?.method || "GET").toUpperCase() !== "GET") throw new Error(t("游戏只可读取资源"));
       try {
         const file = relative(url);
         const asset = await raw(file);
@@ -499,11 +507,11 @@
         this[`on${name}`]?.call(this, event);
       }
       open(method, url, async = true) {
-        if (String(method).toUpperCase() !== "GET") throw new Error("游戏只可读取资源");
+        if (String(method).toUpperCase() !== "GET") throw new Error(t("游戏只可读取资源"));
         this.#prepared = undefined;
         if (!async) {
           const location = relative(String(url));
-          if (!stagedTranslation.has(location)) throw new Error("游戏仅支持异步读取资源");
+          if (!stagedTranslation.has(location)) throw new Error(t("游戏仅支持异步读取资源"));
           this.#prepared = stagedTranslation.get(location);
         }
         this.url = url;
@@ -846,7 +854,7 @@
     async function execute(descriptor) {
       const type = descriptor.type || "";
       if (type && !["text/javascript", "application/javascript", "module"].includes(type)) return;
-      if (type === "module") throw new Error("首版不支持以模块作为游戏入口");
+      if (type === "module") throw new Error(t("首版不支持以模块作为游戏入口"));
       const element = document.createElement("script");
       const url = descriptor.src ? await blobUrl(descriptor.src, base, "text/javascript")
         : URL.createObjectURL(new Blob([descriptor.code], { type: "text/javascript" }));
@@ -860,7 +868,7 @@
       try {
         await new Promise((resolve, reject) => {
           element.onload = resolve;
-          element.onerror = () => reject(new Error(`无法执行游戏脚本 ${descriptor.virtualPath || descriptor.src || ""}`));
+          element.onerror = () => reject(new Error(t("无法执行游戏脚本 {arg1}", { arg1: descriptor.virtualPath || descriptor.src || "" })));
           document.head.append(element);
         });
         if (failure) throw failure;
@@ -894,7 +902,7 @@
 
     function flush() {
       const run = async () => {
-        if (conflict) throw new Error("其他设备已更新存档。请重新打开游戏。");
+        if (conflict) throw new Error(t("其他设备已更新存档。请重新打开游戏。"));
         const batch = changes;
         if (!Object.keys(batch).length) return;
         changes = Object.create(null);
@@ -986,7 +994,7 @@
           return globalWrite;
         };
         data.saveGame = async function (...args) {
-          if (transaction) throw new Error("正在保存游戏");
+          if (transaction) throw new Error(t("正在保存游戏"));
           transaction = true;
           globalWrite = undefined;
           try {
@@ -1004,16 +1012,16 @@
       }
     }
     async function save(id) {
-      if (transaction) throw new Error("正在保存游戏");
+      if (transaction) throw new Error(t("正在保存游戏"));
       $gameSystem.onBeforeSave();
       if (config.engine === "MZ") {
         const result = await DataManager.saveGame(id);
-        if (result === false) throw new Error("游戏无法生成存档");
+        if (result === false) throw new Error(t("游戏无法生成存档"));
         return;
       }
       transaction = true;
       try {
-        if (!DataManager.saveGame(id)) throw new Error("游戏无法生成存档");
+        if (!DataManager.saveGame(id)) throw new Error(t("游戏无法生成存档"));
         await flush();
       } finally {
         transaction = false;
@@ -1023,12 +1031,12 @@
       return applyMetadataBatch({ [key]: text });
     }
     async function applyMetadataBatch(parts) {
-      if (transaction || !installedStorage) throw new Error("正在保存游戏或存档尚未载入。");
-      if (!parts || typeof parts !== "object" || Array.isArray(parts)) throw new Error("存档数据无效。");
+      if (transaction || !installedStorage) throw new Error(t("正在保存游戏或存档尚未载入。"));
+      if (!parts || typeof parts !== "object" || Array.isArray(parts)) throw new Error(t("存档数据无效。"));
       const entries = Object.entries(parts);
       if (!entries.length || entries.some(([key, text]) =>
         !["config", "global"].includes(key) || typeof text !== "string" || text.length > 2 * 1024 * 1024)) {
-        throw new Error("存档数据无效。");
+        throw new Error(t("存档数据无效。"));
       }
       const inputs = Object.fromEntries(entries.map(([key, text]) => [key, JSON.parse(text)]));
       const mv = config.engine === "MV";
@@ -1043,14 +1051,14 @@
           if (Object.hasOwn(inputs, "config")) {
             const input = inputs.config;
             if (!input || typeof input !== "object" || Array.isArray(input) ||
-                !window.ConfigManager?.applyData || !ConfigManager.makeData) throw new Error("游戏配置无效。");
+                !window.ConfigManager?.applyData || !ConfigManager.makeData) throw new Error(t("游戏配置无效。"));
             oldConfig = ConfigManager.makeData();
             ConfigManager.applyData(input);
             writes.config = ConfigManager.makeData();
           }
           if (Object.hasOwn(inputs, "global")) {
             const input = inputs.global;
-            if (!Array.isArray(input) || input.length > config.maxProgressSlot + 1) throw new Error("读档索引无效。");
+            if (!Array.isArray(input) || input.length > config.maxProgressSlot + 1) throw new Error(t("读档索引无效。"));
             const current = mv ? DataManager.loadGlobalInfo() : DataManager._globalInfo;
             const index = Array.isArray(current) ? current.slice(0, config.maxProgressSlot + 1) : [];
             for (const [id, row] of input.entries()) {
@@ -1059,7 +1067,7 @@
               index[id] = row;
               count++;
             }
-            if (!count) throw new Error("读档索引中没有与当前存档匹配的条目。");
+            if (!count) throw new Error(t("读档索引中没有与当前存档匹配的条目。"));
             writes.global = index;
           }
           for (const [key, data] of Object.entries(writes)) {

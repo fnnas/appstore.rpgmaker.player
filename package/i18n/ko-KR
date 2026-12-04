@@ -1,0 +1,8 @@
+[manifest]
+desc="NAS에 있는 RPG Maker MV와 MZ 遊戲를 웨브열람기에서 할수 있습니다. 遊戲目錄을 整理하고 體系의 使用者別로 進行을 保存하며 保存資料의 豫備複寫本을 만들고 飜譯辭典을 불러올수 있습니다. 地圖와 事件을 살펴보며 操縱器의 건을 配置하는 道具가 있습니다."
+
+[common]
+displayName="RPG Maker 遊戲目錄"
+
+[entry]
+title="RPG Maker 遊戲目錄"

@@ -5,6 +5,7 @@ import configparser
 import hashlib
 import io
 import json
+import re
 import struct
 import tarfile
 from pathlib import Path, PurePosixPath
@@ -47,11 +48,20 @@ def verify(package, source_manifest):
         require(manifest["appname"] == "appstore.rpgmaker.player", "Unexpected app name")
         require(manifest["version"] == source_manifest["version"], "Package version differs from the checkout")
         require(manifest["install_dep_apps"] == "bunjs", "Missing Bun dependency")
+        require(manifest["display_name"] == "${common.displayName}", "Missing localized display name reference")
         require(manifest["desc"] == "${manifest.desc}", "Missing localized description reference")
-        for locale in ["en", "zh-CN", "zh-TW"]:
+        locales = ["de-DE", "en", "es-ES", "fr-FR", "it-IT", "ja-JP", "ko-KR", "ru-RU", "zh-CN", "zh-TW"]
+        brand = re.compile(r"飞牛|飛牛|\b(?:fnnas|fnos|fygo)\b", re.IGNORECASE)
+        for locale in [*locales, "en-US"]:
+            text = file_bytes(outer, f"i18n/{locale}").decode("utf-8")
             translation = configparser.ConfigParser(interpolation=None)
-            translation.read_string(file_bytes(outer, f"i18n/{locale}").decode("utf-8"))
+            translation.read_string(text)
             require(translation["manifest"]["desc"].strip('" '), f"Missing description for {locale}")
+            title = translation["entry"]["title"].strip('" ')
+            require(title and title == translation["common"]["displayName"].strip('" '),
+                    f"Inconsistent localized title for {locale}")
+            require(not brand.search(text), f"Unexpected platform brand in {locale} metadata")
+        require(file_bytes(outer, "i18n/en-US") == file_bytes(outer, "i18n/en"), "English locale alias differs")
         for member in outer:
             if member.isfile() and member.name.startswith("cmd/"):
                 require(member.mode == 0o755 and b"\r" not in file_bytes(outer, member.name),
@@ -60,11 +70,15 @@ def verify(package, source_manifest):
         require(manifest["checksum"] == hashlib.md5(app).hexdigest(), "app.tgz checksum mismatch")
         with tarfile.open(fileobj=io.BytesIO(app), mode="r:gz") as inner:
             check_members(inner)
-            for name in ["server.js", "public/index.html", "public/game-tools.js", "public/runner.js"]:
+            for name in ["server.js", "public/index.html", "public/game-tools.js", "public/runner.js",
+                         "public/locale.js", "public/ui-language.js"]:
                 require(inner.getmember(name).isfile(), f"Missing application component {name}")
+            for locale in locales:
+                require(json.loads(file_bytes(inner, f"public/locales/{locale}.json")), f"Empty catalog for {locale}")
             entries = json.loads(file_bytes(inner, "ui/config"))[".url"]
             for entry_id, suffix in [("main", ""), ("open", "/open")]:
                 entry = entries[f"{manifest['appname']}.{entry_id}"]
+                require(entry["title"] == "${entry.title}", f"Missing localized title reference for {entry_id}")
                 require(entry["gatewaySocket"] == "app.sock", f"Wrong gateway socket for {entry_id}")
                 require(entry["gatewayPrefix"] == "/app/appstore-rpgmaker-player" + suffix,
                         f"Wrong gateway prefix for {entry_id}")

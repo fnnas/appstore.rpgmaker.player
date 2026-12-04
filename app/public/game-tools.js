@@ -1,3 +1,4 @@
+import { currentLocale, localize, t } from "./ui-language.js";
 import { copyLockVariable, exportMToolLocks, importMToolLocks, mtoolLockFiles, mtoolLockLimit } from "./mtool-locks.js";
 
 const get = id => document.getElementById(id);
@@ -95,7 +96,7 @@ function option(value, label = value) {
   return Object.assign(node("option", label), { value });
 }
 function toolTab(key) {
-  const link = node("button", key === "actors" ? "角色" : key === "dataSearch" ? "数据锁定" : sections[key]);
+  const link = localize(node("button"), "textContent", key === "actors" ? "角色" : key === "dataSearch" ? "数据锁定" : sections[key]);
   link.type = "button";
   link.setAttribute("aria-controls", "tools-content");
   link.onclick = () => selectTool(key);
@@ -112,12 +113,12 @@ function openToolTab(key) {
   if (selectedTool === key) void refresh();
   else selectTool(key);
 }
-moreTools.append(option("", "更多工具"));
+moreTools.append(localize(option(""), "textContent", "更多工具"));
 moreTools.options[0].disabled = true;
 for (const [label, keys] of extraTools) {
   const options = document.createElement("optgroup");
-  options.label = label;
-  options.append(...keys.map(key => option(key, sections[key])));
+  localize(options, "label", label);
+  options.append(...keys.map(key => localize(option(key), "textContent", sections[key])));
   moreTools.append(options);
 }
 moreTools.onchange = () => selectTool(moreTools.value);
@@ -211,9 +212,9 @@ function checked(value) {
 function renderMapCache() {
   const state = node("p", "", "detail");
   state.setAttribute("role", "status");
-  const start = node("button", "预缓存地图");
-  const stop = node("button", "停止预缓存");
-  const clear = node("button", "清除地图缓存");
+  const start = localize(node("button", ""), "textContent", "预缓存地图");
+  const stop = localize(node("button", ""), "textContent", "停止预缓存");
+  const clear = localize(node("button", ""), "textContent", "清除地图缓存");
   for (const control of [start, stop, clear]) {
     control.type = "button";
     control.disabled = true;
@@ -230,8 +231,8 @@ function renderMapCache() {
       if (request !== sequence || !panel.isConnected || !dialog.open) return;
       const { running, total, checked, skipped, cached, bytes } = result;
       const size = bytes ? `，${(bytes / 1024 / 1024).toFixed(1)} MiB` : "";
-      const progress = total ? `。已检查 ${checked} / ${total} 张${skipped ? `，跳过 ${skipped} 张` : ""}` : "";
-      state.textContent = `当前会话已缓存 ${cached} 张地图${size}${progress}。`;
+      const progress = total ? t("。已检查 {arg1} / {arg2} 张{arg3}", { arg1: checked, arg2: total, arg3: skipped ? t("，跳过 {arg1} 张", { arg1: skipped }) : "" }) : "";
+      localize(state, "textContent", "当前会话已缓存 {arg1} 张地图{arg2}{arg3}。", { arg1: cached, arg2: size, arg3: progress });
       start.disabled = running;
       stop.disabled = !running;
       clear.disabled = !cached && !running;
@@ -264,40 +265,40 @@ function overview(data, overviewOpen) {
     group.append(node("h3", title, "tool-overview-label"));
     return group;
   }
-  const quickPanel = panel("常用", "quick");
+  const quickPanel = panel(t("常用"), "quick");
   const quick = row();
   const autosave = row();
-  const movement = panel("游戏开关", "switches");
-  const scenesPanel = panel("场景", "scenes");
-  const recoveryPanel = panel("修复", "recovery");
-  const resourcePanel = panel("队伍数值锁定", "resources");
-  const battle = panel("战斗", "battle");
-  const raw = panel("存档与控制台", "raw");
-  const speedPanel = panel("速度", "speed");
+  const movement = panel(t("游戏开关"), "switches");
+  const scenesPanel = panel(t("场景"), "scenes");
+  const recoveryPanel = panel(t("修复"), "recovery");
+  const resourcePanel = panel(t("队伍数值锁定"), "resources");
+  const battle = panel(t("战斗"), "battle");
+  const raw = panel(t("存档与控制台"), "raw");
+  const speedPanel = panel(t("速度"), "speed");
   const speedRows = node("div", "", "tool-overview-inline");
   speedPanel.append(speedRows);
-  const display = panel("显示与输入", "display");
-  const audio = panel("音频与滤镜", "audio");
-  const state = panel("方案与锁定文件", "presets");
+  const display = panel(t("显示与输入"), "display");
+  const audio = panel(t("音频与滤镜"), "audio");
+  const state = panel(t("方案与锁定文件"), "presets");
   const extra = node("details", "", "tool-overview-extra");
   extra.id = "tools-overview-extra";
   extra.open = overviewOpen.extra;
-  extra.append(node("summary", "更多设置"), state);
-  const currentEvent = node("button", "查看当前事件");
+  extra.append(localize(node("summary", ""), "textContent", "更多设置"), state);
+  const currentEvent = localize(node("button", ""), "textContent", "查看当前事件");
   currentEvent.type = "button";
   currentEvent.disabled = !data.ready;
   currentEvent.onclick = () => selectTool("interpreter");
-  const openBackups = node("button", "打开存档备份库");
+  const openBackups = localize(node("button", ""), "textContent", "打开存档备份库");
   openBackups.type = "button";
   openBackups.onclick = () => openToolTab("playBackups");
   quick.append(currentEvent);
   if (data.ready) {
     const gold = input(data.gold, "number", 0, data.maxGold);
-    quick.prepend(field("金钱", gold), button("应用金钱", () => set("gold", gold)),
-      button(data.goldLocked ? "解锁" : "锁定", () =>
+    quick.prepend(localize(field("", gold), "textContent", "金钱"), localize(button("", () => set("gold", gold)), "textContent", "应用金钱"),
+      button(data.goldLocked ? t("解锁") : t("锁定"), () =>
         command("lock", "gold", { enabled: !data.goldLocked, value: gold.valueAsNumber })));
   }
-  const inputSettings = node("button", "按键设定");
+  const inputSettings = localize(node("button", ""), "textContent", "按键设定");
   inputSettings.type = "button";
   inputSettings.onclick = () => { void openControls().catch(failure => error(failure.message)); };
   const jump = (text, target) => {
@@ -306,7 +307,7 @@ function overview(data, overviewOpen) {
     control.onclick = () => selectTool(target);
     return control;
   };
-  const currentBackup = button("立即备份当前游玩进度", () => exportRawBackup(true));
+  const currentBackup = localize(button("", () => exportRawBackup(true)), "textContent", "立即备份当前游玩进度");
   currentBackup.disabled = !data.ready;
   quick.append(openBackups, currentBackup);
   quickPanel.append(quick, autosave);
@@ -319,92 +320,92 @@ function overview(data, overviewOpen) {
   secondary.append(speedPanel, display);
   columns.append(primary, secondary);
   content.append(quickPanel, columns, extra);
-  audio.append(row(jump("试听配乐", "audio"), jump("画面滤镜", "filters")));
-  if (data.previewBgm) audio.append(row(node("span", data.previewBgm, "detail"), button("停止试听", () => command("audio-stop"))));
+  audio.append(row(jump(t("试听配乐"), "audio"), jump(t("画面滤镜"), "filters")));
+  if (data.previewBgm) audio.append(row(node("span", data.previewBgm, "detail"), localize(button("", () => command("audio-stop")), "textContent", "停止试听")));
   const speed = document.createElement("select");
   [0.5, 1, 1.5, 2, 3, 4, 5].forEach(value => speed.append(option(value, `${value}×`)));
   speed.value = data.speed;
-  speedRows.append(row(field("游戏速度", speed), button("应用", () => command("option", "speed", { value: Number(speed.value) }))));
+  speedRows.append(row(localize(field("", speed), "textContent", "游戏速度"), localize(button("", () => command("option", "speed", { value: Number(speed.value) })), "textContent", "应用")));
   const experience = input(data.experienceRate, "number", 0, 100);
   experience.step = "any";
-  speedRows.append(row(field("战斗经验倍率", experience), button("应用经验倍率", () =>
-    command("option", "experienceRate", { value: experience.valueAsNumber }))));
+  speedRows.append(row(localize(field("", experience), "textContent", "战斗经验倍率"), localize(button("", () =>
+    command("option", "experienceRate", { value: experience.valueAsNumber })), "textContent", "应用经验倍率")));
   const boostKey = document.createElement("select");
-  [["", "关闭"], ["Control", "Ctrl"], ["Shift", "Shift"]].forEach(([key, name]) => boostKey.append(option(key, name)));
+  [["", t("关闭")], ["Control", "Ctrl"], ["Shift", "Shift"]].forEach(([key, name]) => boostKey.append(option(key, name)));
   boostKey.value = data.boostKey;
   const boostSpeed = document.createElement("select");
   [2, 3, 4, 5].forEach(value => boostSpeed.append(option(value, `${value}×`)));
   boostSpeed.value = data.boostSpeed;
-  speedRows.append(row(field("按住加速键", boostKey), field("加速倍率", boostSpeed), button("应用", () =>
-    command("option", "boost", { key: boostKey.value, value: Number(boostSpeed.value) }))));
+  speedRows.append(row(localize(field("", boostKey), "textContent", "按住加速键"), localize(field("", boostSpeed), "textContent", "加速倍率"), localize(button("", () =>
+    command("option", "boost", { key: boostKey.value, value: Number(boostSpeed.value) })), "textContent", "应用")));
   const warnLowFps = checked(data.warnLowFps);
   warnLowFps.onchange = () => command("option", "warnLowFps", { value: warnLowFps.checked });
-  speedRows.append(row(field("加速掉帧时提醒", warnLowFps), node("span",
-    Number.isFinite(data.framesPerSecond) ? `浏览器帧率 ${data.framesPerSecond} FPS` : "正在测量浏览器帧率", "detail")));
+  speedRows.append(row(localize(field("", warnLowFps), "textContent", "加速掉帧时提醒"), node("span",
+    Number.isFinite(data.framesPerSecond) ? t("浏览器帧率 {arg1} FPS", { arg1: data.framesPerSecond }) : t("正在测量浏览器帧率"), "detail")));
   const animationMode = document.createElement("select");
-  for (const [value, label] of [["normal", "正常播放"], ["fast", "加速时跳过"], ["always", "始终跳过"]]) {
+  for (const [value, label] of [["normal", t("正常播放")], ["fast", t("加速时跳过")], ["always", t("始终跳过")]]) {
     animationMode.append(option(value, label));
   }
   animationMode.value = data.animationMode;
-  display.append(row(field("地图和战斗动画", animationMode), button("应用", () =>
-    command("option", "animationMode", { value: animationMode.value }))));
+  display.append(row(localize(field("", animationMode), "textContent", "地图和战斗动画"), localize(button("", () =>
+    command("option", "animationMode", { value: animationMode.value })), "textContent", "应用")));
   const font = input(data.fontScale, "number", 50, 175);
   const fontOffset = input(data.fontOffset, "number", -24, 24);
   const fontStatus = node("p", "", "detail");
   fontStatus.setAttribute("role", "status");
-  const readFont = node("button", "读取 MTool 字号偏移");
+  const readFont = localize(node("button", ""), "textContent", "读取 MTool 字号偏移");
   readFont.type = "button";
   readFont.onclick = async () => {
     readFont.disabled = true;
     try {
       const { mtool } = await mtoolFont();
-      if (!mtool) throw new Error("游戏目录中没有可读取的 MTool 字号偏移。");
+      if (!mtool) throw new Error(t("游戏目录中没有可读取的 MTool 字号偏移。"));
       fontOffset.value = mtool.offset;
-      fontStatus.textContent = "已填入 MTool 的字号偏移。";
+      localize(fontStatus, "textContent", "已填入 MTool 的字号偏移。");
     } catch (failure) { fontStatus.textContent = failure.message; }
     finally { readFont.disabled = false; }
   };
-  display.append(row(field("文字大小（%）", font), button("应用", () => command("option", "fontScale", { value: font.valueAsNumber }))),
-    row(field("字号偏移", fontOffset),
-      button("应用字号偏移", () => command("option", "fontOffset", { value: fontOffset.valueAsNumber })), readFont, inputSettings),
+  display.append(row(localize(field("", font), "textContent", "文字大小（%）"), localize(button("", () => command("option", "fontScale", { value: font.valueAsNumber })), "textContent", "应用")),
+    row(localize(field("", fontOffset), "textContent", "字号偏移"),
+      localize(button("", () => command("option", "fontOffset", { value: fontOffset.valueAsNumber })), "textContent", "应用字号偏移"), readFont, inputSettings),
     fontStatus);
-  state.append(row(button("保存游玩方案", async () => playPreset(await command("play-preset-read"))),
-    button("恢复游玩方案", async () => {
+  state.append(row(localize(button("", async () => playPreset(await command("play-preset-read"))), "textContent", "保存游玩方案"),
+    localize(button("", async () => {
       const { preset } = await playPreset();
-      if (!preset) throw new Error("当前游戏没有已保存的游玩方案");
+      if (!preset) throw new Error(t("当前游戏没有已保存的游玩方案"));
       await command("play-preset-apply", "", { preset });
-    }), button("删除游玩方案", async () => {
-      if (confirm("删除当前游戏保存的游玩方案？")) await playPreset({ preset: null });
-    })));
+    }), "textContent", "恢复游玩方案"), localize(button("", async () => {
+      if (confirm(t("删除当前游戏保存的游玩方案？"))) await playPreset({ preset: null });
+    }), "textContent", "删除游玩方案")));
   if (data.ready) {
     const rawFile = document.createElement("input");
     rawFile.type = "file";
     rawFile.accept = ".zip,.json,.txt,.bin,.rpgsave,.rmmzsave";
     const readRaw = (text, component, confirmation) => button(text, async () => {
       const file = rawFile.files[0];
-      if (!file) throw new Error("请先选择存档或配置文件。");
+      if (!file) throw new Error(t("请先选择存档或配置文件。"));
       if (confirm(confirmation)) await restoreRawBackup(file, component);
     });
-    raw.append(row(button("导出当前进度为 MTool ZIP", () => exportRawBackup(false)), field("存档或配置文件", rawFile)),
-      row(readRaw("读取到当前游玩", "contents", "读取后会替换当前游玩进度。继续读取？"),
-        readRaw("读取游戏配置", "config", "读取后会应用文件中的游戏配置。继续读取？"),
-        readRaw("读取存档索引", "global", "读取后会更新当前存档的读档条目。继续读取？")));
+    raw.append(row(localize(button("", () => exportRawBackup(false)), "textContent", "导出当前进度为 MTool ZIP"), localize(field("", rawFile), "textContent", "存档或配置文件")),
+      row(readRaw(t("读取到当前游玩"), "contents", t("读取后会替换当前游玩进度。继续读取？")),
+        readRaw(t("读取游戏配置"), "config", t("读取后会应用文件中的游戏配置。继续读取？")),
+        readRaw(t("读取存档索引"), "global", t("读取后会更新当前存档的读档条目。继续读取？"))));
   }
-  raw.append(row(button("立即备份已有存档", backupProgress), button("检查和修复存档索引", async () => {
+  raw.append(row(localize(button("", backupProgress), "textContent", "立即备份已有存档"), localize(button("", async () => {
     await openSaveInspector();
     return { keepOpen: true };
-  }), jump("游戏控制台", "console")));
+  }), "textContent", "检查和修复存档索引"), jump(t("游戏控制台"), "console")));
   if (data.gallery?.supported) {
-    display.append(row(button(data.gallery.enabled ? "恢复回想锁定" : "解锁本次回想浏览",
+    display.append(row(button(data.gallery.enabled ? t("恢复回想锁定") : t("解锁本次回想浏览"),
       () => command("gallery", "", { value: !data.gallery.enabled })),
-    node("span", data.gallery.enabled ? "本次会话已解锁" : "仅本次游玩生效", "detail")));
+    node("span", data.gallery.enabled ? t("本次会话已解锁") : t("仅本次游玩生效"), "detail")));
   }
   if (!data.ready) {
     if (data.resourceRetry) {
-      recoveryPanel.append(row(button("重试资源加载", () => command("retry-resource"))));
+      recoveryPanel.append(row(localize(button("", () => command("retry-resource")), "textContent", "重试资源加载")));
       quickPanel.after(recoveryPanel);
     }
-    display.append(node("p", "开始游戏或读档后可修改进度。", "detail"));
+    display.append(localize(node("p", "", "detail"), "textContent", "开始游戏或读档后可修改进度。"));
     return;
   }
   const gameSwitches = row();
@@ -425,31 +426,31 @@ function overview(data, overviewOpen) {
   function optionToggle(key, label) {
     return liveToggle(data[key], label, value => command("option", key, { value }));
   }
-  gameSwitches.append(optionToggle("through", "穿墙"), optionToggle("encounters", "随机遇敌"));
-  for (const [key, label] of [["menu", "菜单"], ["save", "存档"], ["formation", "整队"]]) {
+  gameSwitches.append(optionToggle("through", t("穿墙")), optionToggle("encounters", t("随机遇敌")));
+  for (const [key, label] of [["menu", t("菜单")], ["save", t("存档")], ["formation", t("整队")]]) {
     if (typeof data.gameFlags?.[key] === "boolean") {
       gameSwitches.append(liveToggle(data.gameFlags[key], label, value => command("game-system-flag", key, { value })));
     }
   }
   if (typeof data.followersVisible === "boolean") {
-    gameSwitches.append(liveToggle(data.followersVisible, "显示跟随者", value => command("followers", "", { value })));
+    gameSwitches.append(liveToggle(data.followersVisible, t("显示跟随者"), value => command("followers", "", { value })));
   }
-  for (const [key, label] of [["dash", "始终冲刺"], ["godMode", "无敌"], ["unlockEquip", "解锁装备"], ["unlockChoices", "解锁选项"]]) {
+  for (const [key, label] of [["dash", t("始终冲刺")], ["godMode", t("无敌")], ["unlockEquip", t("解锁装备")], ["unlockChoices", t("解锁选项")]]) {
     gameSwitches.append(optionToggle(key, label));
   }
   movement.append(gameSwitches);
   const moveSpeed = document.createElement("select");
-  ["游戏默认", "极慢", "很慢", "慢", "普通", "快", "很快"].forEach((name, value) => moveSpeed.append(option(value, name)));
+  [t("游戏默认"), t("极慢"), t("很慢"), t("慢"), t("普通"), t("快"), t("很快")].forEach((name, value) => moveSpeed.append(option(value, name)));
   moveSpeed.value = data.moveSpeed;
-  speedRows.append(row(field("移动速度", moveSpeed), button("应用移动速度", () =>
-    command("option", "moveSpeed", { value: Number(moveSpeed.value) }))));
+  speedRows.append(row(localize(field("", moveSpeed), "textContent", "移动速度"), localize(button("", () =>
+    command("option", "moveSpeed", { value: Number(moveSpeed.value) })), "textContent", "应用移动速度")));
   const mapClick = document.createElement("select");
-  for (const [value, text] of [["game", "游戏默认"], ["off", "关闭点击移动"], ["teleport", "点击传送"]]) {
+  for (const [value, text] of [["game", t("游戏默认")], ["off", t("关闭点击移动")], ["teleport", t("点击传送")]]) {
     mapClick.append(option(value, text));
   }
   mapClick.value = data.mapClick;
-  movement.append(row(field("地图点击", mapClick), button("应用点击设置", () =>
-    command("option", "mapClick", { value: mapClick.value }))));
+  movement.append(row(localize(field("", mapClick), "textContent", "地图点击"), localize(button("", () =>
+    command("option", "mapClick", { value: mapClick.value })), "textContent", "应用点击设置")));
   const choices = new Map();
   const resources = node("div", "", "tool-resource-rows");
   for (const [key, name] of [["hp", "HP"], ["mp", "MP"], ["tp", "TP"]]) {
@@ -461,112 +462,112 @@ function overview(data, overviewOpen) {
     enabled.onchange = max.onchange = update;
     update();
     choices.set(key, { enabled, max, amount });
-    const line = row(node("span", name, "tool-resource-name"), field(`锁定 ${name}`, enabled),
-      field(`${name} 指定值`, amount), field(`${name} 使用最大值`, max));
+    const line = row(node("span", name, "tool-resource-name"), localize(field("", enabled), "textContent", "锁定 {arg1}", { arg1: name }),
+      localize(field("", amount), "textContent", "{arg1} 指定值", { arg1: name }), localize(field("", max), "textContent", "{arg1} 使用最大值", { arg1: name }));
     resources.append(line);
   }
-  resources.append(row(button("应用队伍锁定", async () => {
+  resources.append(row(localize(button("", async () => {
     const values = {};
     for (const [key, { enabled, max, amount }] of choices) {
       if (!enabled.checked) continue;
       if (!max.checked && (!amount.checkValidity() || !Number.isSafeInteger(amount.valueAsNumber))) {
-        throw new Error("请填写有效的锁定值。");
+        throw new Error(t("请填写有效的锁定值。"));
       }
       values[key] = max.checked ? "max" : amount.valueAsNumber;
     }
     await command("option", "resourceLocks", { value: values });
-  })));
+  }), "textContent", "应用队伍锁定")));
   resourcePanel.append(resources);
-  const saveLocks = button("保存锁定方案", async () => lockPreset(await command("lock-preset-read")));
+  const saveLocks = localize(button("", async () => lockPreset(await command("lock-preset-read"))), "textContent", "保存锁定方案");
   saveLocks.disabled = !data.lockCount;
-  state.append(row(node("span", `已锁定 ${data.lockCount} 项`, "detail"), saveLocks,
-    button("恢复锁定方案", async () => {
+  state.append(row(localize(node("span", "", "detail"), "textContent", "已锁定 {arg1} 项", { arg1: data.lockCount }), saveLocks,
+    localize(button("", async () => {
       const { locks } = await lockPreset();
-      if (!locks.length) throw new Error("当前游戏没有已保存的锁定方案");
+      if (!locks.length) throw new Error(t("当前游戏没有已保存的锁定方案"));
       await command("lock-preset-apply", "", { locks });
-    })));
+    }), "textContent", "恢复锁定方案")));
   const portableLocks = node("details", "", "setting-group");
   portableLocks.id = "runtime-mtool-lock-files";
   portableLocks.open = overviewOpen.locks;
-  portableLocks.append(node("summary", "MTool 锁定文件"), mtoolLockPair());
+  portableLocks.append(localize(node("summary", ""), "textContent", "MTool 锁定文件"), mtoolLockPair());
   state.append(portableLocks);
-  battle.append(row(button("恢复队伍", () => command("heal")), optionToggle("oneHit", "一击击倒敌人")));
-  display.append(row(optionToggle("stopShake", "停止画面震动")));
+  battle.append(row(localize(button("", () => command("heal")), "textContent", "恢复队伍"), optionToggle("oneHit", t("一击击倒敌人"))));
+  display.append(row(optionToggle("stopShake", t("停止画面震动"))));
   if (!data.battle) {
-    const scenes = { status: "状态", equip: "装备", skill: "技能", item: "物品", menu: "菜单",
-      load: "读档", save: "存档", options: "游戏设置", debug: "调试" };
+    const scenes = { status: t("状态"), equip: t("装备"), skill: t("技能"), item: t("物品"), menu: t("菜单"),
+      load: t("读档"), save: t("存档"), options: t("游戏设置"), debug: t("调试") };
     scenesPanel.append(row(...Object.entries(scenes).map(([key, label]) => button(label, () => command("scene", key)))));
     const recovery = node("div", "", "tool-overview-recovery");
     recovery.id = "game-map-recovery";
     const repair = (text, action, confirmation) => button(text, () =>
       !confirmation || confirm(confirmation) ? command("recover-map", action) : undefined);
     recovery.append(row(
-      repair("清除游戏图片", "pictures", "清除当前游戏图片？"),
-      button("终止当前地图事件", async () => {
+      repair(t("清除游戏图片"), "pictures", t("清除当前游戏图片？")),
+      localize(button("", async () => {
         const { active } = await command("interpreter");
         const event = active.find(item => item.source === "map" && item.depth === 0);
-        if (!event) throw new Error("当前没有正在执行的地图事件。");
-        if (!confirm(`终止「${event.name}」？尚未执行的指令会被跳过。`)) return { keepOpen: true };
+        if (!event) throw new Error(t("当前没有正在执行的地图事件。"));
+        if (!confirm(t("终止「{arg1}」？尚未执行的指令会被跳过。", { arg1: event.name }))) return { keepOpen: true };
         return command("stop-interpreter", "", { id: event.id, index: event.index, token: event.token });
-      }),
-      repair("结束强制移动", "forced-route", "结束当前地图的强制移动路线？"),
-      repair("结束阻塞对话", "close-message", "结束当前对话、选项或输入？"),
-      repair("关闭场景内所有窗口", "close-layer", "关闭当前游戏场景的全部窗口？"),
-      repair("返回上一界面", "pop"),
-      repair("返回地图", "return-map"),
-      repair("返回标题", "title", "返回标题？当前未保存的进度会丢失。"),
-      repair("恢复画面淡入", "fade")));
-    const resume = repair("从地图错误恢复", "resume-error");
+      }), "textContent", "终止当前地图事件"),
+      repair(t("结束强制移动"), "forced-route", t("结束当前地图的强制移动路线？")),
+      repair(t("结束阻塞对话"), "close-message", t("结束当前对话、选项或输入？")),
+      repair(t("关闭场景内所有窗口"), "close-layer", t("关闭当前游戏场景的全部窗口？")),
+      repair(t("返回上一界面"), "pop"),
+      repair(t("返回地图"), "return-map"),
+      repair(t("返回标题"), "title", t("返回标题？当前未保存的进度会丢失。")),
+      repair(t("恢复画面淡入"), "fade")));
+    const resume = repair(t("从地图错误恢复"), "resume-error");
     resume.disabled = !data.mapFailure;
-    const retry = button("重试资源加载", () => command("retry-resource"));
+    const retry = localize(button("", () => command("retry-resource")), "textContent", "重试资源加载");
     retry.disabled = !data.resourceRetry;
     recovery.append(row(resume, retry, ...(data.mapFailure ? [node("span", data.mapFailure, "detail")] : [])));
     recoveryPanel.append(recovery);
   } else {
     scenesPanel.hidden = true;
-    const closeWindows = button("关闭场景内所有窗口", () => {
-      if (confirm("关闭当前战斗场景的全部窗口？")) return command("recover-map", "close-layer");
-    });
-    const retry = button("重试资源加载", () => command("retry-resource"));
+    const closeWindows = localize(button("", () => {
+      if (confirm(t("关闭当前战斗场景的全部窗口？"))) return command("recover-map", "close-layer");
+    }), "textContent", "关闭场景内所有窗口");
+    const retry = localize(button("", () => command("retry-resource")), "textContent", "重试资源加载");
     retry.disabled = !data.resourceRetry;
     recoveryPanel.append(row(closeWindows, retry));
   }
   if (data.resourceFallback) {
     recoveryPanel.append(row(
-      liveToggle(data.resourceFallback.image, "缺图时用透明占位", value => command("resource-fallback", "missingImageFallback", { value })),
-      liveToggle(data.resourceFallback.audio, "缺音频时用静音占位", value => command("resource-fallback", "missingAudioFallback", { value })),
-      node("span", "本次游玩", "detail")));
+      liveToggle(data.resourceFallback.image, t("缺图时用透明占位"), value => command("resource-fallback", "missingImageFallback", { value })),
+      liveToggle(data.resourceFallback.audio, t("缺音频时用静音占位"), value => command("resource-fallback", "missingAudioFallback", { value })),
+      localize(node("span", "", "detail"), "textContent", "本次游玩")));
   }
   const battleAction = (text, operation) => {
     const control = button(text, operation);
     control.disabled = !data.battleInput;
     return control;
   };
-  battle.append(row(battleAction("战斗胜利", async () => {
-    if (confirm("结束当前战斗并领取奖励？")) await command("battle", "", { value: "win" });
-  }), battleAction("战斗失败", async () => {
-    if (confirm("将当前战斗设为失败？部分游戏会返回标题画面。")) await command("battle", "", { value: "lose" });
-  }), battleAction("退出战斗", () => command("battle", "", { value: "abort" })),
-    battleAction("敌人 HP 设为 1", () => command("battle", "", { value: "enemies-one" })),
-    battleAction("恢复敌人 HP", () => command("battle", "", { value: "enemies-full" })),
-    battleAction("出战队伍 HP 设为 1", () => command("battle", "", { value: "party-one" })),
-    battleAction("出战队伍 HP 清零", async () => {
-      if (confirm("将出战队伍的 HP 清零？游戏可能会判定战斗失败。")) {
+  battle.append(row(battleAction(t("战斗胜利"), async () => {
+    if (confirm(t("结束当前战斗并领取奖励？"))) await command("battle", "", { value: "win" });
+  }), battleAction(t("战斗失败"), async () => {
+    if (confirm(t("将当前战斗设为失败？部分游戏会返回标题画面。"))) await command("battle", "", { value: "lose" });
+  }), battleAction(t("退出战斗"), () => command("battle", "", { value: "abort" })),
+    battleAction(t("敌人 HP 设为 1"), () => command("battle", "", { value: "enemies-one" })),
+    battleAction(t("恢复敌人 HP"), () => command("battle", "", { value: "enemies-full" })),
+    battleAction(t("出战队伍 HP 设为 1"), () => command("battle", "", { value: "party-one" })),
+    battleAction(t("出战队伍 HP 清零"), async () => {
+      if (confirm(t("将出战队伍的 HP 清零？游戏可能会判定战斗失败。"))) {
         await command("battle", "", { value: "party-zero" });
       }
     })));
   if (data.maxSlots > 0) {
     const slot = input(1, "number", 1, data.maxSlots);
-    raw.append(row(field("存档槽位", slot), button("保存当前进度", async () => {
-      if (confirm(`保存进度到存档 ${slot.value}？已有存档会被覆盖。`)) {
+    raw.append(row(localize(field("", slot), "textContent", "存档槽位"), localize(button("", async () => {
+      if (confirm(t("保存进度到存档 {arg1}？已有存档会被覆盖。", { arg1: slot.value }))) {
         await command("save", "", { value: slot.valueAsNumber });
       }
-    })));
+    }), "textContent", "保存当前进度")));
     const autoSlot = input(data.autoSaveSlot, "number", 1, data.maxSlots);
     const interval = input(data.autoSaveInterval || 180, "number", 30, 3600);
     const enabled = checked(data.autoSaveSeconds > 0);
     const target = document.createElement("select");
-    target.append(option("slot", "写入存档槽"), option("backup", "存入备份库"));
+    target.append(localize(option("slot", ""), "textContent", "写入存档槽"), localize(option("backup", ""), "textContent", "存入备份库"));
     target.value = data.autoSaveMode;
     const updateTarget = () => { autoSlot.disabled = target.value === "backup"; };
     target.onchange = updateTarget;
@@ -591,8 +592,8 @@ function overview(data, overviewOpen) {
       const slot = autoSlot.valueAsNumber;
       const toBackup = target.value === "backup";
       if (!Number.isInteger(seconds) || (seconds !== 0 && (seconds < 30 || seconds > 3600)) ||
-        (!toBackup && (!Number.isInteger(slot) || slot < 1 || slot > data.maxSlots))) throw new Error("请选择有效的间隔及槽位。");
-      if (seconds && !toBackup && !confirm(`自动保存会更新存档 ${slot}。启用？`)) return false;
+        (!toBackup && (!Number.isInteger(slot) || slot < 1 || slot > data.maxSlots))) throw new Error(t("请选择有效的间隔及槽位。"));
+      if (seconds && !toBackup && !confirm(t("自动保存会更新存档 {arg1}。启用？", { arg1: slot }))) return false;
       const policy = toBackup ? { seconds, mode: "backup" } : { seconds, slot };
       if (persist) await timedAutoSave({ policy });
       await command("autosave", "", { value: seconds, slot, mode: target.value });
@@ -609,103 +610,103 @@ function overview(data, overviewOpen) {
         error(failure.message);
       } finally { enabled.disabled = false; }
     };
-    const readMTool = node("button", "读取 MTool 存档间隔");
+    const readMTool = localize(node("button", ""), "textContent", "读取 MTool 存档间隔");
     readMTool.type = "button";
     readMTool.onclick = async () => {
       readMTool.disabled = true;
       try {
         const { mtool } = await timedAutoSave();
-        if (!mtool) throw new Error("游戏目录中没有可读取的 MTool 存档间隔。");
+        if (!mtool) throw new Error(t("游戏目录中没有可读取的 MTool 存档间隔。"));
         interval.value = mtool.seconds;
         target.value = "backup";
         updateTarget();
-        sourceStatus.textContent = "已填入 MTool 的间隔，目标为备份库。";
+        localize(sourceStatus, "textContent", "已填入 MTool 的间隔，目标为备份库。");
       } catch (failure) { sourceStatus.textContent = failure.message; }
       finally { readMTool.disabled = false; }
     };
-    autosave.append(field("启用自动保存", enabled), field("自动保存间隔（秒）", interval),
-      button("本次应用", () => applyAutoSave(false)), field("联动保存", linked));
+    autosave.append(localize(field("", enabled), "textContent", "启用自动保存"), localize(field("", interval), "textContent", "自动保存间隔（秒）"),
+      localize(button("", () => applyAutoSave(false)), "textContent", "本次应用"), localize(field("", linked), "textContent", "联动保存"));
     const advanced = node("details", "", "tool-overview-extra");
     advanced.id = "tools-autosave-options";
     advanced.open = overviewOpen.autosave;
-    advanced.append(node("summary", "自动保存设置"), row(field("定时目标", target), field("指定槽位", autoSlot),
-      button("记住定时存档", () => applyAutoSave(true)), readMTool), sourceStatus);
+    advanced.append(localize(node("summary", ""), "textContent", "自动保存设置"), row(localize(field("", target), "textContent", "定时目标"), localize(field("", autoSlot), "textContent", "指定槽位"),
+      localize(button("", () => applyAutoSave(true)), "textContent", "记住定时存档"), readMTool), sourceStatus);
     quickPanel.append(advanced);
     if (data.autoSaveStatus) quickPanel.append(node("p", data.autoSaveStatus, "detail"));
   }
 }
 
 function describeRouteChange({ key, before, after }) {
-  const captions = { switch: "开关", var: "变量", self: "独立开关", item: "道具", actor: "队伍角色",
-    weapon: "武器", armor: "防具", "equipped-weapon": "已装备武器", "equipped-armor": "已装备防具", actorName: "角色名称",
-    "learned-skill": "已学技能" };
-  const describe = value => typeof value === "boolean" ? (value ? "开" : "关") : String(value).slice(0, 80);
+  const captions = { switch: t("开关"), var: t("变量"), self: t("独立开关"), item: t("道具"), actor: t("队伍角色"),
+    weapon: t("武器"), armor: t("防具"), "equipped-weapon": t("已装备武器"), "equipped-armor": t("已装备防具"), actorName: t("角色名称"),
+    "learned-skill": t("已学技能") };
+  const describe = value => typeof value === "boolean" ? (value ? t("开") : t("关")) : String(value).slice(0, 80);
   const [kind, ...ids] = key.split(":");
-  const caption = kind === "gold" ? "金钱" : `${captions[kind] || kind} #${ids.join("/")}`;
+  const caption = kind === "gold" ? t("金钱") : `${captions[kind] || kind} #${ids.join("/")}`;
   return `${caption} · ${describe(before)} → ${describe(after)}`;
 }
 
-const routeVehicleNames = { boat: "小船", ship: "大船", airship: "飞空艇" };
+const routeVehicleNames = { boat: t("小船"), ship: t("大船"), airship: t("飞空艇") };
 
 function appendRouteInstructions(container, { entrance, changes, additionalChanges, requirements, vehicleChanges = [] }) {
   if (entrance.checked) {
-    const directions = ["下", "左", "右", "上"];
-    const formatDirections = leg => leg.segments.map(segment => `向${directions[segment.direction]} ${segment.count} 格`)
+    const directions = [t("下"), t("左"), t("右"), t("上")];
+    const formatDirections = leg => leg.segments.map(segment => t("向{arg1} {arg2} 格", { arg1: directions[segment.direction], arg2: segment.count }))
       .join("、") + (leg.truncated ? "……" : "");
-    const face = entrance.face === null ? "" : `，面向${directions[entrance.face]}`;
-    const counter = entrance.counter ? " · 隔柜台交互" : "";
-    const at = `站位 (${entrance.stand.join(", ")})${face}`;
+    const face = entrance.face === null ? "" : t("，面向{arg1}", { arg1: directions[entrance.face] });
+    const counter = entrance.counter ? t(" · 隔柜台交互") : "";
+    const at = t("站位 ({arg1}){arg2}", { arg1: entrance.stand.join(", "), arg2: face });
     if (entrance.transport) {
       const vehicles = entrance.transport.vehicles.map(item => routeVehicleNames[item.kind]);
-      container.append(node("p", `${at} · 乘坐${vehicles.join(" → ")}${counter}`, "detail"));
+      container.append(localize(node("p", "", "detail"), "textContent", "{arg1} · 乘坐{arg2}{arg3}", { arg1: at, arg2: vehicles.join(" → "), arg3: counter }));
       for (const leg of entrance.transport.legs) {
         const vehicle = routeVehicleNames[leg.kind];
-        const direction = leg.face === null ? "" : `，面向${directions[leg.face]}`;
-        const coordinates = leg.at ? `在 (${leg.at.join(", ")})${direction}` : "";
+        const direction = leg.face === null ? "" : t("，面向{arg1}", { arg1: directions[leg.face] });
+        const coordinates = leg.at ? t("在 ({arg1}){arg2}", { arg1: leg.at.join(", "), arg2: direction }) : "";
         const instructions = {
-          board: () => `${coordinates}乘坐${vehicle}`,
-          leave: () => `${coordinates}离开${vehicle}，到 (${leg.to.join(", ")})`,
-          walk: () => `步行 · ${formatDirections(leg)}`,
-          ride: () => `乘${vehicle} · ${formatDirections(leg)}`
+          board: () => t("{arg1}乘坐{arg2}", { arg1: coordinates, arg2: vehicle }),
+          leave: () => t("{arg1}离开{arg2}，到 ({arg3})", { arg1: coordinates, arg2: vehicle, arg3: leg.to.join(", ") }),
+          walk: () => t("步行 · {arg1}", { arg1: formatDirections(leg) }),
+          ride: () => t("乘{arg1} · {arg2}", { arg1: vehicle, arg2: formatDirections(leg) })
         };
         container.append(node("p", instructions[leg.action](), "detail"));
       }
     } else {
-      container.append(node("p", `${at} · 步行 ${entrance.distance} 格${counter}`, "detail"));
+      container.append(localize(node("p", "", "detail"), "textContent", "{arg1} · 步行 {arg2} 格{arg3}", { arg1: at, arg2: entrance.distance, arg3: counter }));
       if (entrance.segments.length) container.append(node("p", formatDirections(entrance), "detail"));
     }
   }
-  for (const requirement of requirements || []) container.append(node("p", `入口条件 ${describeRouteChange(requirement)}`, "detail"));
+  for (const requirement of requirements || []) container.append(localize(node("p", "", "detail"), "textContent", "入口条件 {arg1}", { arg1: describeRouteChange(requirement) }));
   if (!changes.length && !vehicleChanges.length) return;
   const details = node("details", "", "translation-log");
-  details.append(node("summary", "预计状态变化"));
+  details.append(localize(node("summary", ""), "textContent", "预计状态变化"));
   for (const change of changes) details.append(node("p", describeRouteChange(change), "detail"));
   const describeLocation = location => location?.id
-    ? `${location.name || `地图 #${location.id}`} (${location.x}, ${location.y})` : "未配置地图";
+    ? `${location.name || t("地图 #{arg1}", { arg1: location.id })} (${location.x}, ${location.y})` : t("未配置地图");
   for (const { kind, before, after } of vehicleChanges) {
-    details.append(node("p", `${routeVehicleNames[kind]}位置 · ${describeLocation(before)} → ${describeLocation(after)}`, "detail"));
+    details.append(localize(node("p", "", "detail"), "textContent", "{arg1}位置 · {arg2} → {arg3}", { arg1: routeVehicleNames[kind], arg2: describeLocation(before), arg3: describeLocation(after) }));
   }
-  if (additionalChanges) details.append(node("p", `另有 ${additionalChanges} 项变化。`, "detail"));
+  if (additionalChanges) details.append(localize(node("p", "", "detail"), "textContent", "另有 {arg1} 项变化。", { arg1: additionalChanges }));
   container.append(details);
 }
 
 function branchTargetText(target) {
-  return `第 ${target.index + 1} 条 · ${target.summary || eventCommandNames[target.code] || "事件指令"}`;
+  return t("第 {arg1} 条 · {arg2}", { arg1: target.index + 1, arg2: target.summary || t(eventCommandNames[target.code] || "事件指令") });
 }
 
 function branchRouteText(arm) {
-  if (arm.start) return `进入${branchTargetText(arm.start)}`;
-  if (arm.code === 112) return "空循环体，返回循环开头";
-  if (arm.after) return `无分支指令，继续${branchTargetText(arm.after)}`;
-  if (arm.resumesParent) return "无分支指令，回到上一层分支流程";
-  return Object.hasOwn(arm, "start") ? "无分支指令，继续到事件末尾" : "";
+  if (arm.start) return t("进入{arg1}", { arg1: branchTargetText(arm.start) });
+  if (arm.code === 112) return t("空循环体，返回循环开头");
+  if (arm.after) return t("无分支指令，继续{arg1}", { arg1: branchTargetText(arm.after) });
+  if (arm.resumesParent) return t("无分支指令，回到上一层分支流程");
+  return Object.hasOwn(arm, "start") ? t("无分支指令，继续到事件末尾") : "";
 }
 
 function appendBranchRoute(parent, arm) {
   const route = branchRouteText(arm);
   if (route) parent.append(node("span", route, "event-branch-route"));
   if (arm.destinations?.length) {
-    parent.append(node("span", `分支内还有 ${arm.destinations.map(branchTargetText).join("、")}`, "event-branch-route"));
+    parent.append(localize(node("span", "", "event-branch-route"), "textContent", "分支内还有 {arg1}", { arg1: arm.destinations.map(branchTargetText).join("、") }));
   }
 }
 
@@ -721,7 +722,7 @@ function appendCommandList(container, commands, render, collapsed, activeIndex) 
         if (scope.block) {
           const block = node("section", "", "event-branch-block");
           if (!visible.has(scope.index)) {
-            block.append(node("p", `第 ${scope.index + 1} 条 ${eventCommandNames[scope.code]}（续）`, "detail"));
+            block.append(localize(node("p", "", "detail"), "textContent", "第 {arg1} 条 {arg2}（续）", { arg1: scope.index + 1, arg2: t(eventCommandNames[scope.code] || "事件指令") }));
           }
           const branches = node("div", "", "event-branch-arms");
           block.append(branches);
@@ -764,8 +765,8 @@ function appendCommandList(container, commands, render, collapsed, activeIndex) 
 function eventPagePreview(mapId, eventId, pageCount, initialPage = 1, execution = null, expanded = false) {
   const details = node("details", "", "setting-group");
   const page = document.createElement("select");
-  page.setAttribute("aria-label", "事件页");
-  for (let index = 1; index <= pageCount; index++) page.append(option(index, `第 ${index} 页`));
+  localize(page, "aria-label", "事件页");
+  for (let index = 1; index <= pageCount; index++) page.append(localize(option(index, ""), "textContent", "第 {arg1} 页", { arg1: index }));
   page.value = String(initialPage);
   page.hidden = pageCount === 1;
   const body = node("div", "", "tool-list");
@@ -778,25 +779,25 @@ function eventPagePreview(mapId, eventId, pageCount, initialPage = 1, execution 
     const { commands, length, previous, next } = await command(common ? "common-event-commands" : "event-page-commands", "",
       { id: eventId, mapId, page: pageNumber, offset });
     if (id !== sequence || !details.open || !details.isConnected) return;
-    body.replaceChildren(node("p", `共 ${length} 条指令`, "detail"));
+    body.replaceChildren(localize(node("p", "", "detail"), "textContent", "共 {arg1} 条指令", { arg1: length }));
     if (!collapsedByPage.has(pageNumber)) collapsedByPage.set(pageNumber, new Set());
     appendCommandList(body, commands, entry => {
       const card = node("div", "", "event-command");
-      card.append(node("b", `${entry.index + 1}. ${eventCommandNames[entry.code] || "事件指令"}（${entry.code}）`));
+      card.append(node("b", `${entry.index + 1}. ${t(eventCommandNames[entry.code] || "事件指令")}（${entry.code}）`));
       if (entry.summary) card.append(node("p", entry.summary, "detail"));
       if (entry.movement?.length) {
         const list = node("ol");
         for (const move of entry.movement) list.append(node("li", move));
         const movement = node("details", "", "event-movement");
-        movement.append(node("summary", "移动路线"), list);
-        if (entry.more) card.append(node("p", `还有 ${entry.more} 条动作。`, "detail"));
+        movement.append(localize(node("summary", ""), "textContent", "移动路线"), list);
+        if (entry.more) card.append(localize(node("p", "", "detail"), "textContent", "还有 {arg1} 条动作。", { arg1: entry.more }));
         card.append(movement);
       }
       if (entry.parameters && entry.parameters !== "[]") card.append(node("pre", entry.parameters));
       if (entry.translated) card.append(node("pre", entry.translated, "tool-command-translation"));
-      if (execution) card.append(button(expanded ? "GoTo" : "从此指令运行", () => {
-        const detail = execution === "remote" ? "事件会在当前地图执行。" : "此操作可能改变当前进度。";
-        if (confirm(`从第 ${entry.index + 1} 条指令运行事件？${detail}`)) {
+      if (execution) card.append(button(expanded ? "GoTo" : t("从此指令运行"), () => {
+        const detail = execution === "remote" ? t("事件会在当前地图执行。") : t("此操作可能改变当前进度。");
+        if (confirm(t("从第 {arg1} 条指令运行事件？{arg2}", { arg1: entry.index + 1, arg2: detail }))) {
           return command(common ? "common-event-start" : "event-page-start", "",
             { id: eventId, mapId, page: pageNumber, index: entry.index });
         }
@@ -805,7 +806,7 @@ function eventPagePreview(mapId, eventId, pageCount, initialPage = 1, execution 
       return card;
     }, collapsedByPage.get(pageNumber));
     const navigation = row();
-    for (const [label, target] of [["上一批指令", previous], ["下一批指令", next]]) {
+    for (const [label, target] of [[t("上一批指令"), previous], [t("下一批指令"), next]]) {
       if (target === null) continue;
       const navigate = node("button", label);
       navigate.onclick = () => load(target).catch(failure => error(failure.message));
@@ -818,7 +819,7 @@ function eventPagePreview(mapId, eventId, pageCount, initialPage = 1, execution 
     body.replaceChildren();
     load().catch(failure => error(failure.message));
   };
-  details.append(node("summary", common ? "查看公共事件指令" : "查看事件页指令"), page, body);
+  details.append(node("summary", common ? t("查看公共事件指令") : t("查看事件页指令")), page, body);
   details.open = expanded;
   return details;
 }
@@ -827,7 +828,7 @@ function openEventPage(mapId, event, page, execution, live = false) {
   selectedEventPage = { mapId, event, page, execution, live, source: selectedTool };
   openToolTab("eventCommands");
   const tab = tabLinks.get("eventCommands");
-  tab.textContent = bilingualText(event, "事件解释器 · ");
+  tab.textContent = bilingualText(event, t("事件解释器 · "));
   tab.title = tab.textContent;
   revealSelectedTab();
 }
@@ -843,7 +844,7 @@ function liveEventCommands(item, version) {
       const result = await command("interpreter-commands", "", { token: item.token, offset });
       if (latest !== request || version !== generation || !container.isConnected) return;
       const links = row();
-      for (const [label, target] of [["上一页", result.previous], ["当前指令", undefined], ["下一页", result.next]]) {
+      for (const [label, target] of [[t("上一页"), result.previous], [t("当前指令"), undefined], [t("下一页"), result.next]]) {
         const page = node("button", label);
         page.type = "button";
         page.disabled = target === null;
@@ -854,31 +855,31 @@ function liveEventCommands(item, version) {
       appendCommandList(container, result.commands, entry => {
         const card = node("div", "", "event-command");
         if (entry.index === result.index) card.setAttribute("aria-current", "step");
-        card.append(node("b", `${entry.index + 1}. ${eventCommandNames[entry.code] || "事件指令"}（${entry.code}）`));
+        card.append(node("b", `${entry.index + 1}. ${t(eventCommandNames[entry.code] || "事件指令")}（${entry.code}）`));
         if (entry.summary) card.append(node("p", entry.summary, "detail"));
         if (entry.movement?.length) {
           const movement = node("details", "", "event-movement");
           const steps = node("ol");
           for (const action of entry.movement) steps.append(node("li", action));
-          movement.append(node("summary", "移动路线"), steps);
-          if (entry.more) movement.append(node("p", `还有 ${entry.more} 条动作。`, "detail"));
+          movement.append(localize(node("summary", ""), "textContent", "移动路线"), steps);
+          if (entry.more) movement.append(localize(node("p", "", "detail"), "textContent", "还有 {arg1} 条动作。", { arg1: entry.more }));
           card.append(movement);
         }
         if (entry.parameters && entry.parameters !== "[]") {
           const parameters = node("pre", entry.parameters);
           if (entry.summary) {
             const raw = node("details");
-            raw.append(node("summary", "原始参数"), parameters);
+            raw.append(localize(node("summary", ""), "textContent", "原始参数"), parameters);
             card.append(raw);
           } else card.append(parameters);
         }
         if (entry.translated) card.append(node("pre", entry.translated, "tool-command-translation"));
-        card.append(button("跳转执行此指令", () => {
-          if (confirm(`将当前事件跳转到第 ${entry.index + 1} 条指令？`)) {
+        card.append(localize(button("", () => {
+          if (confirm(t("将当前事件跳转到第 {arg1} 条指令？", { arg1: entry.index + 1 }))) {
             return command("interpreter-jump", "", { token: item.token, expectedIndex: result.index, index: entry.index });
           }
           return { keepOpen: true };
-        }));
+        }), "textContent", "跳转执行此指令"));
         return card;
       }, collapsed, result.index);
     } catch (failure) {
@@ -892,36 +893,36 @@ function liveEventCommands(item, version) {
 }
 
 function eventConditionText(condition) {
-  const state = condition.satisfied === null ? "状态未知" : condition.satisfied ? "满足" : "未满足";
-  const value = condition.currentValue === undefined ? "" : ` · 当前 ${condition.currentValue}`;
+  const state = condition.satisfied === null ? t("状态未知") : condition.satisfied ? t("满足") : t("未满足");
+  const value = condition.currentValue === undefined ? "" : t(" · 当前 {arg1}", { arg1: condition.currentValue });
   return `${condition.label}${value} · ${state}`;
 }
 
 function eventPageStatus(page) {
-  if (page.current) return "正在使用";
-  if (page.predicted) return "按当前数据将生效";
-  if (page.satisfied === null) return "状态未知";
-  return page.satisfied ? "满足条件" : "未满足条件";
+  if (page.current) return t("正在使用");
+  if (page.predicted) return t("按当前数据将生效");
+  if (page.satisfied === null) return t("状态未知");
+  return page.satisfied ? t("满足条件") : t("未满足条件");
 }
 
 function appendMapEvent(rows, event, mapId, locate, execution, interpret = false) {
-  const state = event.erased ? "已擦除" : event.page > 0 ? `第 ${event.page} 页` : event.page === 0 ? "无生效事件页" : "";
+  const state = event.erased ? t("已擦除") : event.page > 0 ? t("第 {arg1} 页", { arg1: event.page }) : event.page === 0 ? t("无生效事件页") : "";
   const line = row(bilingualName("b", event, `#${event.id} `),
     node("span", [`(${event.x}, ${event.y})`, state].filter(Boolean).join(" · "), "detail"));
-  if (locate) line.append(button("填入坐标", locate));
+  if (locate) line.append(localize(button("", locate), "textContent", "填入坐标"));
   if (event.note) line.append(node("p", event.note, "detail"));
   rows.append(line);
   if (event.pages && interpret) {
     for (let page = 1; page <= event.pages; page++) {
-      const open = node("button", "事件解释器");
+      const open = localize(node("button", ""), "textContent", "事件解释器");
       open.type = "button";
       open.onclick = () => openEventPage(mapId, event, page, event.erased ? null : execution);
       const info = event.pageConditions?.[page - 1];
-      const caption = [`第 ${page} 页`, info?.trigger, info ? eventPageStatus(info) : null,
-        `${event.pageLengths?.[page - 1] ?? 0} 条指令`].filter(Boolean).join(" · ");
+      const caption = [t("第 {arg1} 页", { arg1: page }), info?.trigger, info ? eventPageStatus(info) : null,
+        t("{arg1} 条指令", { arg1: event.pageLengths?.[page - 1] ?? 0 })].filter(Boolean).join(" · ");
       rows.append(row(node("span", caption, "detail"), open));
       if (info) {
-        if (!info.conditions.length) rows.append(node("p", "无附加条件。", "detail"));
+        if (!info.conditions.length) rows.append(localize(node("p", "", "detail"), "textContent", "无附加条件。"));
         else {
           const conditions = node("ul", "", "tool-event-conditions");
           for (const condition of info.conditions) conditions.append(node("li", eventConditionText(condition)));
@@ -941,35 +942,35 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
     const preview = node("div", "", "map-preview");
     const route = node("div", "", "tool-list");
     route.hidden = true;
-    const plan = node("button", "查询路线");
+    const plan = localize(node("button", ""), "textContent", "查询路线");
     plan.type = "button";
     plan.onclick = async () => {
       plan.disabled = true;
       route.hidden = false;
-      route.replaceChildren(node("p", "正在查询传送路线。", "detail"));
+      route.replaceChildren(localize(node("p", "", "detail"), "textContent", "正在查询传送路线。"));
       try {
         const { steps, alternatives, limited, walkToken, canFollow } = await command("map-route", "", { id: data.id });
         route.replaceChildren();
         const result = steps ?? alternatives;
-        if (!result?.length) route.append(node("p", steps ? "已在目标地图。" : "当前条件下没有找到路线。", "detail"));
-        if (!steps && alternatives) route.append(node("p", "满足所列条件后，可尝试以下路线。", "detail"));
+        if (!result?.length) route.append(node("p", steps ? t("已在目标地图。") : t("当前条件下没有找到路线。"), "detail"));
+        if (!steps && alternatives) route.append(localize(node("p", "", "detail"), "textContent", "满足所列条件后，可尝试以下路线。"));
         for (const step of result || []) {
-          const trigger = ["确定键", "玩家接触", "事件接触"][step.trigger];
-          const choices = step.choices.length ? ` · 选择「${step.choices.join(" → ")}」` : "";
+          const trigger = [t("确定键"), t("玩家接触"), t("事件接触")][step.trigger];
+          const choices = step.choices.length ? t(" · 选择「{arg1}」", { arg1: step.choices.join(" → ") }) : "";
           const position = `${step.fromName} (${step.x}, ${step.y})`;
-          route.append(row(node("b", `${position} · ${step.eventName || `事件 #${step.eventId}`}`),
-            node("span", `第 ${step.page} 页 · ${trigger}${choices} → ${step.toName} (${step.arrival.join(", ")})`, "detail")));
-          if (step.landing) route.append(node("p", `传送坐标 (${step.landing.join(", ")})，事件走位后到 (${step.arrival.join(", ")})`, "detail"));
+          route.append(row(node("b", `${position} · ${step.eventName || t("事件 #{arg1}", { arg1: step.eventId })}`),
+            localize(node("span", "", "detail"), "textContent", "第 {arg1} 页 · {arg2}{arg3} → {arg4} ({arg5})", { arg1: step.page, arg2: trigger, arg3: choices, arg4: step.toName, arg5: step.arrival.join(", ") })));
+          if (step.landing) route.append(localize(node("p", "", "detail"), "textContent", "传送坐标 ({arg1})，事件走位后到 ({arg2})", { arg1: step.landing.join(", "), arg2: step.arrival.join(", ") }));
           appendRouteInstructions(route, step);
         }
         if (walkToken) {
-          const label = steps[0].entrance.transport ? "乘载具到首个入口" : "步行到首个入口";
+          const label = steps[0].entrance.transport ? t("乘载具到首个入口") : t("步行到首个入口");
           route.append(button(label, () => command("map-route-walk", "", { token: walkToken })));
         }
         if (walkToken && canFollow && steps.length > 1) {
-          route.append(button("跟随整条路线", () => command("map-route-walk", "", { token: walkToken, follow: true })));
+          route.append(localize(button("", () => command("map-route-walk", "", { token: walkToken, follow: true })), "textContent", "跟随整条路线"));
         }
-        if (limited) route.append(node("p", "部分地图或指令无法校验。", "detail"));
+        if (limited) route.append(localize(node("p", "", "detail"), "textContent", "部分地图或指令无法校验。"));
       } catch (failure) {
         route.replaceChildren(node("p", failure.message, "detail"));
       } finally { plan.disabled = false; }
@@ -977,7 +978,7 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
     const x = input(data.id === info.map ? info.x : 0, "number", 0);
     const y = input(data.id === info.map ? info.y : 0, "number", 0);
     if (kind === "maps") {
-      const split = splitTool("地图事件详情");
+      const split = splitTool(t("地图事件详情"));
       const query = mapQuery ?? input("", "text");
       query.maxLength = 100;
       const rows = node("div", "", "tool-list");
@@ -992,8 +993,8 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
           return { keepOpen: true };
         }, data.id === info.map ? "local" : "remote", true);
         if (!event.erased) {
-          split.detail.append(row(button("传送至事件", () =>
-            command("transfer", "", { id: data.id, x: event.x, y: event.y }))));
+          split.detail.append(row(localize(button("", () =>
+            command("transfer", "", { id: data.id, x: event.x, y: event.y })), "textContent", "传送至事件")));
           if (data.id === info.map) split.detail.append(drawRow("events", event, info, true));
         }
       }
@@ -1012,12 +1013,12 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
           rows.append(pick);
           if (selectedMapEvent?.map === data.id && selectedMapEvent?.id === event.id) selected = event;
         }
-        if (!total) rows.append(node("p", "没有匹配的地图事件。", "detail"));
+        if (!total) rows.append(localize(node("p", "", "detail"), "textContent", "没有匹配的地图事件。"));
         if (selected) select(selected);
-        else split.detail.replaceChildren(node("p", "从左侧选择事件。", "detail"));
+        else split.detail.replaceChildren(localize(node("p", "", "detail"), "textContent", "从左侧选择事件。"));
       }
       query.oninput = () => load().catch(failure => error(failure.message));
-      if (!mapQuery) split.list.append(field("搜索此地图事件", query));
+      if (!mapQuery) split.list.append(localize(field("", query), "textContent", "搜索此地图事件"));
       split.list.append(rows);
       preview.append(split.workspace);
       queueMicrotask(() => { if (result.isConnected) void load().catch(failure => error(failure.message)); });
@@ -1031,17 +1032,17 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
         if (preview.isConnected) error(failure.message);
       }
     }
-    const show = node("button", kind === "maps" ? "打开事件迷你地图" : "地图事件列表");
+    const show = node("button", kind === "maps" ? t("打开事件迷你地图") : t("地图事件列表"));
     show.type = "button";
     show.onclick = () => kind === "maps" ? openToolTab("mapEx") : selectTool("maps");
     const mapHeader = row(name, field("X", x), field("Y", y), show, plan,
-      button(info.through ? "关闭穿墙" : "开启穿墙", () => command("option", "through", { value: !info.through })),
-      button("传送", () =>
-        command("transfer", "", { id: data.id, x: x.valueAsNumber, y: y.valueAsNumber })));
+      button(info.through ? t("关闭穿墙") : t("开启穿墙"), () => command("option", "through", { value: !info.through })),
+      localize(button("", () =>
+        command("transfer", "", { id: data.id, x: x.valueAsNumber, y: y.valueAsNumber })), "textContent", "传送"));
     if (kind === "maps" && data.id === info.map && !info.battle) {
-      for (const [type, label] of [["switch", "切换地图条件开关"], ["self", "切换地图独立开关"]]) {
+      for (const [type, label] of [["switch", t("切换地图条件开关")], ["self", t("切换地图独立开关")]]) {
         mapHeader.append(button(label, () => {
-          if (confirm(`切换「${data.name}」事件引用的全部${type === "self" ? "独立开关" : "条件开关"}？`)) {
+          if (confirm(t("切换「{arg1}」事件引用的全部{arg2}？", { arg1: data.name, arg2: type === "self" ? t("独立开关") : t("条件开关") }))) {
             return command("map-toggle-event-switches", "", { mapId: data.id, kind: type });
           }
           return { keepOpen: true };
@@ -1057,7 +1058,7 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
     const entry = node("div", "", "tool-entry");
     const details = node("div", "", "tool-entry");
     details.hidden = true;
-    const inspect = node("button", "查看条件");
+    const inspect = localize(node("button", ""), "textContent", "查看条件");
     inspect.onclick = async () => {
       if (!details.hidden) {
         details.hidden = true;
@@ -1070,37 +1071,37 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
         details.replaceChildren();
         const toggle = (kind, key) => command("event-toggle-conditions", "", { id: data.id, mapId: info.map, kind, key });
         for (const page of pages) {
-          const caption = [`第 ${page.page} 页`, page.trigger, eventPageStatus(page)].filter(Boolean).join(" · ");
+          const caption = [t("第 {arg1} 页", { arg1: page.page }), page.trigger, eventPageStatus(page)].filter(Boolean).join(" · ");
           details.append(node("b", caption));
           for (const condition of page.conditions) {
             const description = node("span", eventConditionText(condition), "detail");
-            if (condition.toggle) details.append(row(description, button(`切换 ${condition.label}`, () =>
-              toggle(condition.toggle.kind, condition.toggle.key))));
+            if (condition.toggle) details.append(row(description, localize(button("", () =>
+              toggle(condition.toggle.kind, condition.toggle.key)), "textContent", "切换 {arg1}", { arg1: condition.label })));
             else details.append(description);
           }
           if (!inMapDetail) details.append(eventPagePreview(info.map, data.id, pages.length, page.page, "local"));
           if (page.satisfied === false && page.conditions.some(condition => condition.satisfied === false)) {
-            details.append(row(button(`满足第 ${page.page} 页条件`, async () => {
-              if (!confirm(`调整「${data.name}」第 ${page.page} 页的未满足条件？`)) return;
+            details.append(row(localize(button("", async () => {
+              if (!confirm(t("调整「{arg1}」第 {arg2} 页的未满足条件？", { arg1: data.name, arg2: page.page }))) return;
               const result = await command("event-satisfy-page", "", { id: data.id, mapId: info.map, page: page.page });
-              if (!result.satisfied) throw new Error("事件页仍有未满足的条件");
-            })));
+              if (!result.satisfied) throw new Error(t("事件页仍有未满足的条件"));
+            }), "textContent", "满足第 {arg1} 页条件", { arg1: page.page })));
           }
         }
         const setAll = value => async () => {
-          if (confirm(`将此事件的独立开关 A–D ${value ? "全部开启" : "全部关闭"}？`)) {
+          if (confirm(t("将此事件的独立开关 A–D {arg1}？", { arg1: value ? t("全部开启") : t("全部关闭") }))) {
             await command("event-self-switches", "", { id: data.id, mapId: info.map, value });
           }
         };
         const toggleActions = row();
         if (pages.some(page => page.conditions.some(condition => condition.toggle?.kind === "switch"))) {
-          toggleActions.append(button("切换引用的条件开关", () => toggle("switch")));
+          toggleActions.append(localize(button("", () => toggle("switch")), "textContent", "切换引用的条件开关"));
         }
         if (pages.some(page => page.conditions.some(condition => condition.toggle?.kind === "self"))) {
-          toggleActions.append(button("切换引用的独立开关", () => toggle("self")));
+          toggleActions.append(localize(button("", () => toggle("self")), "textContent", "切换引用的独立开关"));
         }
         if (toggleActions.childElementCount) details.append(toggleActions);
-        details.append(row(button("开启 A–D", setAll(true)), button("关闭 A–D", setAll(false))));
+        details.append(row(localize(button("", setAll(true)), "textContent", "开启 A–D"), localize(button("", setAll(false)), "textContent", "关闭 A–D")));
         details.hidden = false;
       } catch (failure) { error(failure.message); }
       finally { inspect.disabled = false; }
@@ -1108,59 +1109,59 @@ function drawRow(kind, data, info, inMapDetail = false, mapQuery = null) {
     if (inMapDetail) entry.append(row(inspect));
     else {
       entry.append(row(name, node("span", `(${data.x}, ${data.y})`), inspect,
-        button("传送", () => command("event-transfer", "", { id: data.id, mapId: info.map }))));
+        localize(button("", () => command("event-transfer", "", { id: data.id, mapId: info.map })), "textContent", "传送")));
       if (data.note) entry.append(node("p", data.note, "detail"));
     }
     entry.append(details);
     return entry;
   }
   if (kind === "commonEvents") {
-    const open = node("button", "事件解释器");
+    const open = localize(node("button", ""), "textContent", "事件解释器");
     open.type = "button";
     open.onclick = () => openEventPage(info.map, { ...data, pages: 1 }, 1, "common");
-    const entry = row(open, name, node("span", `${data.length} 条指令`, "detail"), button("运行", async () => {
-      if (confirm(`运行 ${data.name}？公共事件可能改变游戏进度。`)) await command("common-event", "", { id: data.id });
-    }));
+    const entry = row(open, name, localize(node("span", "", "detail"), "textContent", "{arg1} 条指令", { arg1: data.length }), localize(button("", async () => {
+      if (confirm(t("运行 {arg1}？公共事件可能改变游戏进度。", { arg1: data.name }))) await command("common-event", "", { id: data.id });
+    }), "textContent", "运行"));
     entry.classList.add("tool-common-row");
     return entry;
   }
   if (kind === "formation") {
-    if (!data.value) return row(name, button("加入", () => command("set", kind, { id: data.id, value: true })));
+    if (!data.value) return row(name, localize(button("", () => command("set", kind, { id: data.id, value: true })), "textContent", "加入"));
     const position = input(data.position, "number", 1);
-    return row(name, field("顺序", position), button("应用", () => set(kind, position, { id: data.id })),
-      button("离队", () => command("set", kind, { id: data.id, value: false })));
+    return row(name, localize(field("", position), "textContent", "顺序"), localize(button("", () => set(kind, position, { id: data.id })), "textContent", "应用"),
+      localize(button("", () => command("set", kind, { id: data.id, value: false })), "textContent", "离队"));
   }
   if (kind === "classes") {
-    return row(name, data.active ? node("span", "当前职业", "detail") :
-      button("切换", () => command("set", kind, { id: data.id, actor: actorId, keepExp: keepClassExp })));
+    return row(name, data.active ? localize(node("span", "", "detail"), "textContent", "当前职业") :
+      localize(button("", () => command("set", kind, { id: data.id, actor: actorId, keepExp: keepClassExp })), "textContent", "切换"));
   }
   if (kind === "parameters") {
     const value = input(data.value, "number", data.min, data.max);
-    const values = row(name, field("当前值", value),
-      button("设置当前值", () => set(kind, value, { id: data.id, actor: actorId })));
+    const values = row(name, localize(field("", value), "textContent", "当前值"),
+      localize(button("", () => set(kind, value, { id: data.id, actor: actorId })), "textContent", "设置当前值"));
     if (data.bonus !== null) {
       const bonus = input(data.bonus, "number", -1000000, 1000000);
-      values.append(field("加算值", bonus), button("设置加算值",
-        () => set(kind, bonus, { id: data.id, actor: actorId, field: "bonus" })));
+      values.append(localize(field("", bonus), "textContent", "加算值"), localize(button("",
+        () => set(kind, bonus, { id: data.id, actor: actorId, field: "bonus" })), "textContent", "设置加算值"));
     }
     return values;
   }
   if (kind === "states") {
-    const change = button(data.value ? "移除状态" : "添加状态",
+    const change = button(data.value ? t("移除状态") : t("添加状态"),
       () => command("set", kind, { id: data.id, actor: actorId, value: !data.value }));
     const battleOnly = data.battleOnly && !info.battle;
     if (battleOnly && !data.value) change.disabled = true;
-    return row(name, node("span", data.value ? "已添加" : "未添加", "detail"),
-      ...(data.battleOnly ? [node("span", "仅限战斗", "detail")] : []), change);
+    return row(name, node("span", data.value ? t("已添加") : t("未添加"), "detail"),
+      ...(data.battleOnly ? [localize(node("span", "", "detail"), "textContent", "仅限战斗")] : []), change);
   }
   if (kind === "skills") {
     const learned = checked(data.value);
-    return row(name, field("当前值", learned), button("应用", () => set(kind, learned, { id: data.id, actor: actorId })));
+    return row(name, localize(field("", learned), "textContent", "当前值"), localize(button("", () => set(kind, learned, { id: data.id, actor: actorId })), "textContent", "应用"));
   }
   return row(name);
 }
 
-function renderValueTable(kind, entries, title = sections[kind]) {
+function renderValueTable(kind, entries, title = t(sections[kind])) {
   const executeRow = execute;
   const writes = pendingValueWrites;
   const rowCommand = (action, values) => executeRow({ action, section: kind, ...values });
@@ -1168,11 +1169,11 @@ function renderValueTable(kind, entries, title = sections[kind]) {
   table.setAttribute("aria-label", title);
   const head = table.createTHead().insertRow();
   const inventory = inventorySections.includes(kind);
-  const split = inventory ? splitTool("所选物品详情") : null;
+  const split = inventory ? splitTool(t("所选物品详情")) : null;
   const choices = new Map();
   let activeChoice;
   const binary = kind === "switches" || kind === "selfSwitches";
-  for (const label of ["锁定", "名称", binary ? "开" : inventory ? "数量" : "值"]) {
+  for (const label of [t("锁定"), t("名称"), binary ? t("开") : inventory ? t("数量") : t("值")]) {
     const cell = node("th", label);
     cell.scope = "col";
     head.append(cell);
@@ -1188,7 +1189,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
     name.append(pick ?? bilingualName("b", data, namePrefix));
     if (data.description) name.title = data.description;
     if (!data.editable) {
-      valueCell.append(node("span", "复杂值", "detail"));
+      valueCell.append(localize(node("span", "", "detail"), "textContent", "复杂值"));
       continue;
     }
     const complex = kind === "variables" && data.value && typeof data.value === "object";
@@ -1232,14 +1233,14 @@ function renderValueTable(kind, entries, title = sections[kind]) {
     function readValue() {
       if (value.type === "checkbox") return value.checked;
       if (value.type === "number") {
-        if (!value.checkValidity() || !Number.isSafeInteger(value.valueAsNumber)) throw new Error("请输入有效的整数。");
+        if (!value.checkValidity() || !Number.isSafeInteger(value.valueAsNumber)) throw new Error(t("请输入有效的整数。"));
         return value.valueAsNumber;
       }
       if (!complex) return value.value;
       let next;
       try { next = copyLockVariable(JSON.parse(value.value)); }
-      catch { throw new Error("请输入有效的 JSON。"); }
-      if (next === undefined) throw new Error("变量的数据类型或大小超出支持范围。");
+      catch { throw new Error(t("请输入有效的 JSON。")); }
+      if (next === undefined) throw new Error(t("变量的数据类型或大小超出支持范围。"));
       return next;
     }
     function writeIfUnchanged(previous, amount) {
@@ -1262,7 +1263,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
         writeIfUnchanged(submitted, committed);
       });
     }
-    value.setAttribute("aria-label", complex ? "当前值 JSON" : "当前值");
+    value.setAttribute("aria-label", complex ? t("当前值 JSON") : t("当前值"));
     if (complex) {
       value.rows = 3;
       value.spellcheck = false;
@@ -1273,7 +1274,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
       catch (failure) { write(intended); error(failure.message); }
     };
     if (value.type !== "checkbox") {
-      value.title = complex ? "Ctrl+Enter 保存，Esc 撤销本次编辑" : "回车保存，Esc 撤销本次编辑";
+      value.title = complex ? t("Ctrl+Enter 保存，Esc 撤销本次编辑") : t("回车保存，Esc 撤销本次编辑");
       value.onkeydown = event => {
         if (event.isComposing) return;
         if (event.key === "Escape") {
@@ -1289,7 +1290,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
       };
     }
     if (lock) {
-      lock.setAttribute("aria-label", `锁定 #${data.id} ${data.name}`);
+      localize(lock, "aria-label", "锁定 #{arg1} {arg2}", { arg1: data.id, arg2: data.name });
       lock.onchange = () => {
         const enabled = lock.checked;
         lock.disabled = true;
@@ -1305,7 +1306,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
     }
     if (inventory) {
       valueCell.append(count);
-      editor.append(bilingualName("h3", data, namePrefix), node("p", data.description || "没有说明。", "detail"), field("数量", value));
+      editor.append(bilingualName("h3", data, namePrefix), node("p", data.description || t("没有说明。"), "detail"), localize(field("", value), "textContent", "数量"));
       const select = () => {
         if (activeChoice === pick) return;
         activeChoice?.setAttribute("aria-pressed", "false");
@@ -1352,7 +1353,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
           options.append(control);
         }
         if (Number.isSafeInteger(data.max)) {
-          const max = node("button", "最大数量");
+          const max = localize(node("button", ""), "textContent", "最大数量");
           max.type = "button";
           max.onclick = () => setAmount(data.max);
           options.append(max);
@@ -1360,7 +1361,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
       }
       if (inventory) editor.append(options);
       else {
-        quick.append(node("summary", "快捷数值"), options);
+        quick.append(localize(node("summary", ""), "textContent", "快捷数值"), options);
         name.append(quick);
       }
     }
@@ -1372,7 +1373,7 @@ function renderValueTable(kind, entries, title = sections[kind]) {
   split.list.append(wrapper);
   const selected = choices.get(selectedInventory.get(kind));
   if (selected) selected();
-  else split.detail.append(node("p", "从左侧选择条目。", "detail"));
+  else split.detail.append(localize(node("p", "", "detail"), "textContent", "从左侧选择条目。"));
   return split.workspace;
 }
 
@@ -1418,7 +1419,7 @@ function actorEditor(member, classes, info, updateName) {
         const request = pending.then(async () => {
           if (draft === String(read(key) ?? "")) return;
           try {
-            if (!valid) throw new Error("请输入有效的角色数值。");
+            if (!valid) throw new Error(t("请输入有效的角色数值。"));
             if (form.isConnected) error();
             const payload = key === "classId" ?
               { section: "classes", id: Number(draft), actor: member.id, keepExp: keepClassExp } :
@@ -1454,19 +1455,19 @@ function actorEditor(member, classes, info, updateName) {
     if (control) group.append(limit);
     form.append(group);
   }
-  for (const [key, label] of [["name", "角色名"], ["nickname", "昵称"]]) {
+  for (const [key, label] of [["name", t("角色名")], ["nickname", t("昵称")]]) {
     const control = input(member[key], "text");
     control.maxLength = 100;
     addField(key, label, control);
   }
-  addField("profile", "描述");
+  addField("profile", t("描述"));
   if (classes.length) {
     const career = document.createElement("select");
         career.append(...classes.map(entry => option(entry.id, bilingualText(entry, `${entry.id} · `))));
     career.disabled = info.battle;
-    addField("classId", "职业", career);
-  } else addField("className", "职业");
-  for (const [key, label, max] of [["level", "等级", "maxLevel"], ["exp", "经验", "nextExp"],
+    addField("classId", t("职业"), career);
+  } else addField("className", t("职业"));
+  for (const [key, label, max] of [["level", t("等级"), "maxLevel"], ["exp", t("经验"), "nextExp"],
     ["hp", "HP", "maxHp"], ["mp", "MP", "maxMp"], ["tp", "TP", "maxTp"]]) {
     addField(key, label, input(member[key], "number", key === "level" ? 1 : 0), max);
   }
@@ -1474,26 +1475,26 @@ function actorEditor(member, classes, info, updateName) {
 }
 
 async function renderActorBrowser(info, version) {
-  const { workspace, list, detail } = splitTool("角色详情");
+  const { workspace, list, detail } = splitTool(t("角色详情"));
   workspace.classList.add("tool-actor-browser");
   const query = input(actorQuery, "search");
-  query.placeholder = "搜索角色";
-  query.setAttribute("aria-label", "搜索角色");
+  localize(query, "placeholder", "搜索角色");
+  localize(query, "aria-label", "搜索角色");
   const entries = node("div", "", "tool-actor-roster");
   const heading = node("div", "", "tool-actor-list-heading");
-  heading.append(node("span", "在队伍中"), query);
+  heading.append(localize(node("span", ""), "textContent", "在队伍中"), query);
   list.append(heading, entries);
   let request = 0;
   let searchRequest = 0;
   const updateRow = (pick, checkbox, id, name) => {
     pick.textContent = `#${id}${name ? ` ${name}` : ""}`;
-    checkbox.setAttribute("aria-label", `${pick.textContent} 在队伍中`);
+    localize(checkbox, "aria-label", "{arg1} 在队伍中", { arg1: pick.textContent });
   };
   async function select(id) {
     const current = ++request;
     actorId = id;
     for (const pick of list.querySelectorAll(".tool-pick")) pick.setAttribute("aria-pressed", String(Number(pick.dataset.id) === id));
-    detail.replaceChildren(node("p", "正在读取角色。", "detail"));
+    detail.replaceChildren(localize(node("p", "", "detail"), "textContent", "正在读取角色。"));
     try {
       const [{ rows: [member] }, { rows: classes }] = await Promise.all([
         command("list", "actorDetail", { actor: id }), command("list", "classes", { actor: id, all: true })
@@ -1506,7 +1507,7 @@ async function renderActorBrowser(info, version) {
       detail.replaceChildren(editor.form);
       const panels = row();
       const parameters = node("div", "", "tool-actor-parameters");
-      const toggle = node("button", "属性");
+      const toggle = localize(node("button", ""), "textContent", "属性");
       toggle.type = "button";
       toggle.setAttribute("aria-expanded", String(actorPanel === "parameters"));
       const executeParameter = execute;
@@ -1519,9 +1520,9 @@ async function renderActorBrowser(info, version) {
         const { rows } = await command("list", "parameters", { actor: id });
         if (current !== request || version !== generation || parameters.hidden) return;
         const table = node("table", "", "tool-actor-stat-table");
-        table.setAttribute("aria-label", "角色属性");
+        localize(table, "aria-label", "角色属性");
         const header = table.createTHead().insertRow();
-        for (const label of ["名称", "当前值", "加值", "快捷调整"]) {
+        for (const label of [t("名称"), t("当前值"), t("加值"), t("快捷调整")]) {
           const cell = node("th", label);
           cell.scope = "col";
           header.append(cell);
@@ -1543,7 +1544,7 @@ async function renderActorBrowser(info, version) {
             const next = pendingParameter.then(async () => {
               const cell = editors.get(entry.id);
               try {
-                if (!valid) throw new Error("请输入有效的整数。");
+                if (!valid) throw new Error(t("请输入有效的整数。"));
                 const amount = delta ? Math.max(-1000000, Math.min(1000000, cell.committed + target)) : target;
                 if (amount === cell.committed) return;
                 await executeParameter({ action: "set", section: "parameters", id: entry.id, actor: id,
@@ -1573,7 +1574,7 @@ async function renderActorBrowser(info, version) {
             writes.add(next);
             void next.finally(() => writes.delete(next));
           };
-          value.setAttribute("aria-label", bonus ? `${entry.name} 加值` : `${entry.name} 当前值`);
+          value.setAttribute("aria-label", bonus ? t("{arg1} 加值", { arg1: entry.name }) : t("{arg1} 当前值", { arg1: entry.name }));
           valueCell.append(value);
           if (bonus) {
             const actions = node("div", "", "tool-actor-stat-actions");
@@ -1600,7 +1601,7 @@ async function renderActorBrowser(info, version) {
         void displayParameters().catch(failure => error(failure.message));
       };
       for (const kind of ["states", "skills"]) {
-        const open = node("button", sections[kind]);
+        const open = localize(node("button"), "textContent", sections[kind]);
         open.type = "button";
         open.onclick = () => openActorOverlay(workspace, kind, id, info, open);
         panels.append(open);
@@ -1638,9 +1639,9 @@ async function renderActorBrowser(info, version) {
       };
       entries.append(row(member, pick));
     }
-    if (!total) entries.append(node("p", "没有匹配的角色。", "detail"));
+    if (!total) entries.append(localize(node("p", "", "detail"), "textContent", "没有匹配的角色。"));
   }
-  detail.append(node("p", "选择角色后即可编辑。", "detail"));
+  detail.append(localize(node("p", "", "detail"), "textContent", "选择角色后即可编辑。"));
   content.append(workspace);
   query.oninput = () => { actorQuery = query.value; void load().catch(failure => error(failure.message)); };
   await Promise.all([load(), ...(actorId === undefined ? [] : [select(actorId)])]);
@@ -1648,16 +1649,16 @@ async function renderActorBrowser(info, version) {
 
 function openActorOverlay(workspace, kind, id, info, trigger) {
   const overlay = node("dialog", "", "tool-actor-overlay");
-  overlay.setAttribute("aria-label", sections[kind]);
+  localize(overlay, "aria-label", sections[kind]);
   const query = input("", "search");
   const owned = checked(false);
-  const close = node("button", "关闭");
+  const close = localize(node("button", ""), "textContent", "关闭");
   close.type = "button";
   close.onclick = () => overlay.close();
   const results = node("div", "", "tool-actor-entries");
   const notice = node("p", "", "detail");
   notice.setAttribute("role", "status");
-  overlay.append(row(field("搜索", query), field("只显示已拥有", owned), close), notice, results);
+  overlay.append(row(localize(field("", query), "textContent", "搜索"), localize(field("", owned), "textContent", "只显示已拥有"), close), notice, results);
   overlay.onclose = () => { overlay.remove(); trigger.focus(); };
   workspace.append(overlay);
   overlay.showModal();
@@ -1680,10 +1681,10 @@ function openActorOverlay(workspace, kind, id, info, trigger) {
           } catch (failure) { active.checked = !active.checked; notice.textContent = failure.message; }
           finally { active.disabled = false; }
         };
-        const label = `${bilingualText(entry, `${entry.id}. `)}${kind === "states" && entry.battleOnly ? "（仅限战斗）" : ""}`;
+        const label = `${bilingualText(entry, `${entry.id}. `)}${kind === "states" && entry.battleOnly ? t("（仅限战斗）") : ""}`;
         results.append(row(field(label, active), ...(entry.description ? [node("span", entry.description, "detail")] : [])));
       }
-      if (!total) results.append(node("p", "没有匹配的条目。", "detail"));
+      if (!total) results.append(localize(node("p", "", "detail"), "textContent", "没有匹配的条目。"));
     } catch (failure) { if (request === sequence && overlay.open) notice.textContent = failure.message; }
   }
   query.oninput = owned.onchange = () => { void load(); };
@@ -1693,18 +1694,18 @@ function openActorOverlay(workspace, kind, id, info, trigger) {
 function renderMap(container, map, x, y, id) {
   const viewport = node("div", "", "map-viewport");
   viewport.tabIndex = 0;
-  viewport.setAttribute("aria-label", "地图预览，可以滚动查看");
+  localize(viewport, "aria-label", "地图预览，可以滚动查看");
   const target = document.createElement("canvas");
   const scale = Math.min(640 / map.width, 420 / map.height);
   target.width = Math.max(1, Math.round(map.width * scale));
   target.height = Math.max(1, Math.round(map.height * scale));
-  target.setAttribute("aria-label", "点击地图格子查看事件");
+  localize(target, "aria-label", "点击地图格子查看事件");
   const ctx = target.getContext("2d");
   const tileEvents = node("section", "", "tool-list");
-  tileEvents.setAttribute("aria-label", "所选区块事件");
+  localize(tileEvents, "aria-label", "所选区块事件");
   const inspector = node("aside", "", "map-inspector");
   inspector.hidden = true;
-  const closeInspector = node("button", "关闭区块");
+  const closeInspector = localize(node("button", ""), "textContent", "关闭区块");
   closeInspector.type = "button";
   closeInspector.onclick = () => { inspector.hidden = true; inspection++; };
   let inspectedPoint;
@@ -1815,24 +1816,24 @@ function renderMap(container, map, x, y, id) {
   async function inspectTile(offset = 0) {
     const point = { x: x.valueAsNumber, y: y.valueAsNumber };
     if (!x.validity.valid || !y.validity.valid || !Number.isInteger(point.x) || !Number.isInteger(point.y)) {
-      error("请输入地图范围内的整数坐标。");
+      error(t("请输入地图范围内的整数坐标。"));
       return;
     }
     error();
     inspectedPoint = point;
     const request = ++inspection;
-    const label = `区块 (${point.x}, ${point.y})`;
-    const status = node("p", `${label} · 正在读取事件`, "detail");
+    const label = t("区块 ({arg1}, {arg2})", { arg1: point.x, arg2: point.y });
+    const status = localize(node("p", "", "detail"), "textContent", "{arg1} · 正在读取事件", { arg1: label });
     status.setAttribute("role", "status");
     inspector.hidden = false;
     tileEvents.replaceChildren(status);
     try {
       const { events, total } = await command("map-event-list", "", { id, ...point, offset, includeConditions: true });
       if (request !== inspection || !target.isConnected) return;
-      status.textContent = total ? `${label} · ${total} 个事件` : `${label} · 没有事件`;
+      status.textContent = total ? t("{arg1} · {arg2} 个事件", { arg1: label, arg2: total }) : t("{arg1} · 没有事件", { arg1: label });
       for (const event of events) appendMapEvent(tileEvents, event, id, null, map.position ? "local" : "remote", true);
       const navigation = row();
-      for (const [title, next] of [["上一页", offset - 30], ["下一页", offset + 30]]) {
+      for (const [title, next] of [[t("上一页"), offset - 30], [t("下一页"), offset + 30]]) {
         if (next < 0 || next >= total) continue;
         const page = node("button", title);
         page.type = "button";
@@ -1889,12 +1890,12 @@ function renderMap(container, map, x, y, id) {
   y.max = map.height - 1;
   draw();
   const controls = node("div", "", "actions");
-  const inspectPoint = node("button", "查看坐标事件");
+  const inspectPoint = localize(node("button", ""), "textContent", "查看坐标事件");
   inspectPoint.type = "button";
   inspectPoint.onclick = () => inspectTile();
   controls.append(inspectPoint);
   if (map.drawTiles) {
-    const toggleTiles = node("button", "显示地图图块");
+    const toggleTiles = localize(node("button", ""), "textContent", "显示地图图块");
     toggleTiles.type = "button";
     toggleTiles.setAttribute("aria-pressed", "false");
     toggleTiles.onclick = async () => {
@@ -1920,7 +1921,7 @@ function renderMap(container, map, x, y, id) {
     };
     controls.append(toggleTiles);
   }
-  if (map.passable) controls.append(field("显示通行标记", showPassage));
+  if (map.passable) controls.append(localize(field("", showPassage), "textContent", "显示通行标记"));
   const routes = node("div", "", "tool-list");
   routes.hidden = true;
   let transferListOpen = false;
@@ -1929,7 +1930,7 @@ function renderMap(container, map, x, y, id) {
       (!activeOnly.checked || route.active) && (showTransfers.checked || (showHidden.checked && route.hidden)));
   }
   if (map.transfers?.routes.length || map.transfers?.limited) {
-    const transferList = node("button", "传送点列表");
+    const transferList = localize(node("button", ""), "textContent", "传送点列表");
     transferList.type = "button";
     transferList.setAttribute("aria-expanded", "false");
     transferList.onclick = () => {
@@ -1941,38 +1942,38 @@ function renderMap(container, map, x, y, id) {
       showRoutes();
     };
     controls.append(transferList);
-    controls.append(field("显示传送点", showTransfers), field("仅显示生效页", activeOnly));
-    if (map.transfers.routes.some(route => route.hidden)) controls.append(field("可能的隐藏入口", showHidden));
+    controls.append(localize(field("", showTransfers), "textContent", "显示传送点"), localize(field("", activeOnly), "textContent", "仅显示生效页"));
+    if (map.transfers.routes.some(route => route.hidden)) controls.append(localize(field("", showHidden), "textContent", "可能的隐藏入口"));
     function showRoutes() {
       routes.hidden = !transferListOpen && !showTransfers.checked && !showHidden.checked;
       transferList.setAttribute("aria-expanded", String(!routes.hidden));
-      routes.replaceChildren(node("p", "绿色是当前事件页，黄色是未生效的事件页。", "detail"));
+      routes.replaceChildren(localize(node("p", "", "detail"), "textContent", "绿色是当前事件页，黄色是未生效的事件页。"));
       const entries = showTransfers.checked || showHidden.checked ? visibleTransfers() :
         map.transfers.routes.filter(route => !activeOnly.checked || route.active);
       for (const route of entries) {
         const dest = route.destination;
         const refs = route.variableIds;
-        const destination = dest ? `前往 ${dest.name || `地图 #${dest.mapId}`} (${dest.x}, ${dest.y})` : "";
-        const variableNote = refs ? `地图/X/Y 变量 #${refs.join(" / #")}` : "";
-        const state = route.active ? "当前事件页" : "未生效";
-        const locate = node("button", "选中入口坐标");
+        const destination = dest ? t("前往 {arg1} ({arg2}, {arg3})", { arg1: dest.name || t("地图 #{arg1}", { arg1: dest.mapId }), arg2: dest.x, arg3: dest.y }) : "";
+        const variableNote = refs ? t("地图/X/Y 变量 #{arg1}", { arg1: refs.join(" / #") }) : "";
+        const state = route.active ? t("当前事件页") : t("未生效");
+        const locate = localize(node("button", ""), "textContent", "选中入口坐标");
         locate.onclick = () => {
           x.value = route.x;
           y.value = route.y;
           draw();
         };
-        const entry = row(node("b", `${route.name || `事件 #${route.id}`} · 第 ${route.page} 页 · (${route.x}, ${route.y})`),
+        const entry = row(node("b", t("{arg1} · 第 {arg2} 页 · ({arg3}, {arg4})", { arg1: route.name || t("事件 #{arg1}", { arg1: route.id }), arg2: route.page, arg3: route.x, arg4: route.y })),
           node("span", [destination, variableNote].filter(Boolean).join(" · "), "detail"),
           node("span", state, "detail"), locate);
-        if (dest || refs) entry.append(button("前往目标", async () => {
+        if (dest || refs) entry.append(localize(button("", async () => {
           if (refs) await command("transfer-variables", "", { variableIds: refs });
           else await command("transfer", "", { id: dest.mapId, x: dest.x, y: dest.y });
           return { close: true };
-        }));
+        }), "textContent", "前往目标"));
         routes.append(entry);
         for (const requirement of route.requirements) routes.append(node("p", describeRouteChange(requirement), "detail"));
       }
-      if (map.transfers.limited) routes.append(node("p", "地图事件较多，已显示能读取的前一批入口。", "detail"));
+      if (map.transfers.limited) routes.append(localize(node("p", "", "detail"), "textContent", "地图事件较多，已显示能读取的前一批入口。"));
       draw();
     }
     showTransfers.onchange = () => {
@@ -1989,7 +1990,7 @@ function renderMap(container, map, x, y, id) {
     refreshTransferList = showRoutes;
   }
   if (map.position) {
-    const update = node("button", "刷新位置");
+    const update = localize(node("button", ""), "textContent", "刷新位置");
     update.onclick = async () => {
       update.disabled = true;
       clearTimeout(refreshTimer);
@@ -2001,13 +2002,13 @@ function renderMap(container, map, x, y, id) {
       live.checked = true;
       void refreshMarkers(true);
     };
-    controls.append(update, field("自动刷新位置", live), field("跟随玩家", followPlayer));
+    controls.append(update, localize(field("", live), "textContent", "自动刷新位置"), localize(field("", followPlayer), "textContent", "跟随玩家"));
   }
   const arrivalList = node("div", "", "tool-list");
   const arrivalRows = node("div", "", "tool-list");
   const arrivalStatus = node("p", "", "detail");
   arrivalStatus.setAttribute("role", "status");
-  const scanArrivals = node("button", "查找传送落点");
+  const scanArrivals = localize(node("button", ""), "textContent", "查找传送落点");
   let arrivalOffset = 0;
   let arrivalLimited = false;
   const arrivalKeys = new Set();
@@ -2017,8 +2018,8 @@ function renderMap(container, map, x, y, id) {
     locate.onclick = () => { x.value = px; y.value = py; draw(); };
     return locate;
   }
-  if (map.start) arrivalRows.append(row(node("b", `新游戏起点 (${map.start.join(", ")})`),
-    selectPoint("选中起点坐标", ...map.start)));
+  if (map.start) arrivalRows.append(row(localize(node("b", ""), "textContent", "新游戏起点 ({arg1})", { arg1: map.start.join(", ") }),
+    selectPoint(t("选中起点坐标"), ...map.start)));
   scanArrivals.type = "button";
   scanArrivals.onclick = async () => {
     scanArrivals.disabled = true;
@@ -2033,17 +2034,17 @@ function renderMap(container, map, x, y, id) {
         arrivalKeys.add(key);
         arrivals.push(arrival);
         const point = `(${arrival.targetX}, ${arrival.targetY})`;
-        const pageName = arrival.active ? "当前事件页" : "未生效页";
-        const variables = arrival.variableIds ? " · 按查询时的变量计算" : "";
-        arrivalRows.append(row(node("b", `落点 ${point}`), node("span",
-          `${arrival.mapName} (${arrival.x}, ${arrival.y}) · ${arrival.name || `事件 #${arrival.id}`} 第 ${arrival.page} 页`,
+        const pageName = arrival.active ? t("当前事件页") : t("未生效页");
+        const variables = arrival.variableIds ? t(" · 按查询时的变量计算") : "";
+        arrivalRows.append(row(localize(node("b", ""), "textContent", "落点 {arg1}", { arg1: point }), node("span",
+          t("{arg1} ({arg2}, {arg3}) · {arg4} 第 {arg5} 页", { arg1: arrival.mapName, arg2: arrival.x, arg3: arrival.y, arg4: arrival.name || t("事件 #{arg1}", { arg1: arrival.id }), arg5: arrival.page }),
           "detail"), node("span", `${pageName}${variables}`, "detail"),
-        selectPoint("选中落点坐标", arrival.targetX, arrival.targetY)));
+        selectPoint(t("选中落点坐标"), arrival.targetX, arrival.targetY)));
       }
-      const status = arrivalOffset === null ? "已查完" : `已查询 ${arrivalOffset} 张地图`;
-      arrivalStatus.textContent = `${status}，找到 ${arrivals.length} 条传送落点。${arrivalLimited ? "部分地图或事件无法完整读取。" : ""}`;
+      const status = arrivalOffset === null ? t("已查完") : t("已查询 {arg1} 张地图", { arg1: arrivalOffset });
+      arrivalStatus.textContent = t("{arg1}，找到 {arg2} 条传送落点。{arg3}", { arg1: status, arg2: arrivals.length, arg3: arrivalLimited ? t("部分地图或事件无法完整读取。") : "" });
       scanArrivals.hidden = arrivalOffset === null;
-      scanArrivals.textContent = "继续查找";
+      localize(scanArrivals, "textContent", "继续查找");
       draw();
     } catch (failure) { error(failure.message); }
     finally { scanArrivals.disabled = false; }
@@ -2052,17 +2053,17 @@ function renderMap(container, map, x, y, id) {
     arrivalList.hidden = !showArrivals.checked;
     draw();
   };
-  controls.append(field("显示落点与起点", showArrivals));
+  controls.append(localize(field("", showArrivals), "textContent", "显示落点与起点"));
   arrivalList.hidden = true;
-  arrivalList.append(node("p", "紫框是传送落点，粉色方块是新游戏起点。", "detail"), arrivalRows, scanArrivals, arrivalStatus);
-  const legend = "黄色是地图事件，蓝色是当前位置，白框是传送目标。";
-  const passageLegend = map.passable ? " 红色区块不可通行，红线标记被挡住的方向。" : " 当前地图没有通行标记。";
+  arrivalList.append(localize(node("p", "", "detail"), "textContent", "紫框是传送落点，粉色方块是新游戏起点。"), arrivalRows, scanArrivals, arrivalStatus);
+  const legend = t("黄色是地图事件，蓝色是当前位置，白框是传送目标。");
+  const passageLegend = map.passable ? t(" 红色区块不可通行，红线标记被挡住的方向。") : t(" 当前地图没有通行标记。");
   const workspace = node("div", "", "map-workspace");
   const mapView = node("div", "", "map-view");
   const menu = node("details", "", "tool-map-controls");
-  menu.append(node("summary", "地图控制"), controls);
-  mapView.append(viewport, row(node("span", legend + passageLegend, "detail"), field("缩放", zoom)));
-  inspector.append(row(node("b", "区块事件"), closeInspector), tileEvents);
+  menu.append(localize(node("summary", ""), "textContent", "地图控制"), controls);
+  mapView.append(viewport, row(node("span", legend + passageLegend, "detail"), localize(field("", zoom), "textContent", "缩放")));
+  inspector.append(row(localize(node("b", ""), "textContent", "区块事件"), closeInspector), tileEvents);
   workspace.append(mapView, inspector);
   container.replaceChildren(menu, workspace, routes, arrivalList);
 }
@@ -2076,17 +2077,17 @@ async function renderConsole(version) {
   output.readOnly = true;
   output.rows = 11;
   output.spellcheck = false;
-  const run = node("button", "运行游戏脚本");
-  const read = node("button", "刷新控制台");
-  const clear = node("button", "清空控制台");
+  const run = localize(node("button", ""), "textContent", "运行游戏脚本");
+  const read = localize(node("button", ""), "textContent", "刷新控制台");
+  const clear = localize(node("button", ""), "textContent", "清空控制台");
   async function update(action) {
     for (const button of [run, read, clear]) button.disabled = true;
     try {
       error();
       const { rows } = await execute({ action, source: source.value });
       if (generation !== version) return;
-      const names = { input: ">", result: "←", error: "错误", warn: "警告" };
-      output.value = rows.map(({ level, text }) => `${names[level] || "日志"} ${text}`).join("\n");
+      const names = { input: ">", result: "←", error: t("错误"), warn: t("警告") };
+      output.value = rows.map(({ level, text }) => `${names[level] || t("日志")} ${text}`).join("\n");
       output.scrollTop = output.scrollHeight;
     } catch (failure) {
       if (generation === version) error(failure.message);
@@ -2103,8 +2104,8 @@ async function renderConsole(version) {
       run.click();
     }
   };
-  content.replaceChildren(field("游戏 JavaScript", source), row(run, read, clear), field("控制台输出", output),
-    node("p", "命令在当前游戏页面运行，日志随本次游玩结束而清除。", "detail"));
+  content.replaceChildren(localize(field("", source), "textContent", "游戏 JavaScript"), row(run, read, clear), localize(field("", output), "textContent", "控制台输出"),
+    localize(node("p", "", "detail"), "textContent", "命令在当前游戏页面运行，日志随本次游玩结束而清除。"));
   await update("game-console-log");
 }
 
@@ -2112,38 +2113,38 @@ async function renderPlayBackups(version) {
   const { backups } = await listPlayBackups();
   if (version !== generation) return;
   const rows = backups.filter(item => item.members.some(key => /^file\d+$/.test(key)));
-  content.replaceChildren(node("p", "读取备份会替换当前游玩的进度。", "detail"));
+  content.replaceChildren(localize(node("p", "", "detail"), "textContent", "读取备份会替换当前游玩的进度。"));
   if (!rows.length) {
-    content.append(node("p", "还没有可读取的进度备份。", "detail"));
+    content.append(localize(node("p", "", "detail"), "textContent", "还没有可读取的进度备份。"));
   }
   for (const record of rows) {
     const slot = document.createElement("select");
     for (const key of record.members.filter(key => /^file\d+$/.test(key))) {
-      slot.append(option(key, key === "file0" ? "自动存档" : `存档 ${key.slice(4)}`));
+      slot.append(option(key, key === "file0" ? t("自动存档") : t("存档 {arg1}", { arg1: key.slice(4) })));
     }
-    content.append(row(node("b", backupTitle(record)), field("备份槽位", slot),
-      button("读取备份到当前游玩", () => {
-        if (confirm("读取所选备份？当前游玩进度会被替换。")) return readPlayBackup(record.id, slot.value);
-      })));
+    content.append(row(node("b", backupTitle(record)), localize(field("", slot), "textContent", "备份槽位"),
+      localize(button("", () => {
+        if (confirm(t("读取所选备份？当前游玩进度会被替换。"))) return readPlayBackup(record.id, slot.value);
+      }), "textContent", "读取备份到当前游玩")));
   }
   const archive = document.createElement("select");
-  archive.setAttribute("aria-label", "MTool 备份文件");
-  const archiveRow = row(field("MTool 备份文件", archive));
+  localize(archive, "aria-label", "MTool 备份文件");
+  const archiveRow = row(localize(field("", archive), "textContent", "MTool 备份文件"));
   archiveRow.hidden = true;
   const status = node("p", "", "detail");
   status.setAttribute("role", "status");
   let folder = null;
   let sequence = 0;
-  const read = button("读取 MTool 备份到当前游玩", () => {
-    if (archive.value && confirm("读取所选 MTool 备份？当前游玩进度会被替换。")) {
+  const read = localize(button("", () => {
+    if (archive.value && confirm(t("读取所选 MTool 备份？当前游玩进度会被替换。"))) {
       return readMToolBackup(folder, archive.value);
     }
-  });
+  }), "textContent", "读取 MTool 备份到当前游玩");
   archiveRow.append(read);
   async function lookup(options = {}) {
     const request = ++sequence;
     archiveRow.hidden = true;
-    status.textContent = "正在读取 MTool 备份…";
+    localize(status, "textContent", "正在读取 MTool 备份…");
     try {
       const { archives, limited, directory } = await listMToolBackups(options);
       if (version !== generation || request !== sequence) return;
@@ -2154,20 +2155,20 @@ async function renderPlayBackups(version) {
         return entry;
       }));
       archiveRow.hidden = !archives.length;
-      status.textContent = archives.length ? `找到 ${archives.length} 份 MTool 备份。` : "没有找到 MTool 备份 ZIP。";
-      if (limited) status.textContent += "可选择更具体的备份目录。";
+      status.textContent = archives.length ? t("找到 {arg1} 份 MTool 备份。", { arg1: archives.length }) : t("没有找到 MTool 备份 ZIP。");
+      if (limited) status.textContent += t("可选择更具体的备份目录。");
     } catch (failure) {
       if (version === generation && request === sequence) status.textContent = failure.message;
     }
   }
   const controls = row();
-  const attached = node("button", "查找游戏附带的 MTool 备份");
+  const attached = localize(node("button", ""), "textContent", "查找游戏附带的 MTool 备份");
   attached.onclick = () => lookup();
-  const remembered = node("button", "打开已记住的目录");
+  const remembered = localize(node("button", ""), "textContent", "打开已记住的目录");
   remembered.onclick = () => lookup({ saved: true });
   controls.append(attached, remembered);
   if (selectMToolFolder) {
-    const choose = node("button", "选择并记住备份目录");
+    const choose = localize(node("button", ""), "textContent", "选择并记住备份目录");
     choose.onclick = async () => {
       choose.disabled = true;
       try {
@@ -2191,13 +2192,13 @@ async function renderDataSearch(version) {
   const exact = checked(true);
   const plugins = checked(true);
   const mode = document.createElement("select");
-  for (const [value, label] of [["match", "匹配当前搜索值"], ["changed", "值已变化"], ["unchanged", "值未变化"],
-    ["greater", "数值增加"], ["less", "数值减少"]]) mode.append(option(value, label));
+  for (const [value, label] of [["match", t("匹配当前搜索值")], ["changed", t("值已变化")], ["unchanged", t("值未变化")],
+    ["greater", t("数值增加")], ["less", t("数值减少")]]) mode.append(option(value, label));
   const results = node("div", "", "tool-list");
   const summary = node("p", "", "detail");
   summary.setAttribute("role", "status");
   const selected = document.createElement("select");
-  selected.setAttribute("aria-label", "当前数据搜索");
+  localize(selected, "aria-label", "当前数据搜索");
   let searchId = dataSearchId;
   let view = locksOnly ? "data-search-locks" : "data-search-page";
   let page = 0;
@@ -2215,8 +2216,8 @@ async function renderDataSearch(version) {
     };
     return button;
   };
-  const back = control("撤销上次筛选", () => search("data-search-back", true));
-  const close = control("关闭搜索页", async () => {
+  const back = control(t("撤销上次筛选"), () => search("data-search-back", true));
+  const close = control(t("关闭搜索页"), async () => {
     if (selected.options.length > 1) await search("data-search-close", true);
     tabLinks.get("dataSearchSession")?.remove();
     tabLinks.delete("dataSearchSession");
@@ -2235,13 +2236,13 @@ async function renderDataSearch(version) {
     searchId = data.searchId;
     dataSearchId = searchId;
     selected.replaceChildren(...data.searches.map(({ id, query: label }) =>
-      option(id, `搜索 ${id + 1}${label ? ` · ${label.slice(0, 60)}` : ""}`)));
+      localize(option(id, ""), "textContent", "搜索 {arg1}{arg2}", { arg1: id + 1, arg2: label ? ` · ${label.slice(0, 60)}` : "" })));
     selected.value = String(searchId);
     view = locksOnly ? "data-search-locks" : "data-search-page";
     const tab = tabLinks.get("dataSearchSession");
-    if (!locksOnly && tab) tab.textContent = `搜索 ${searchId + 1}`;
+    if (!locksOnly && tab) localize(tab, "textContent", "搜索 {arg1}", { arg1: searchId + 1 });
     back.hidden = !data.canBack || view === "data-search-locks";
-    summary.textContent = `${view === "data-search-locks" ? "已锁定" : "匹配"} ${data.total} 项${data.limited ? "，搜索范围已达上限" : ""}`;
+    summary.textContent = t("{arg1} {arg2} 项{arg3}", { arg1: view === "data-search-locks" ? t("已锁定") : t("匹配"), arg2: data.total, arg3: data.limited ? t("，搜索范围已达上限") : "" });
     results.replaceChildren();
     for (const item of data.rows) {
       const value = item.type === "boolean" ? checked(item.value) : input(item.value, item.type === "number" ? "number" : "text");
@@ -2249,14 +2250,14 @@ async function renderDataSearch(version) {
       if (item.type === "string") value.maxLength = 1000;
       const write = locked => execute({ action: "data-search-set", searchId, id: item.id, locked,
         value: item.type === "boolean" ? value.checked : item.type === "number" ? value.valueAsNumber : value.value });
-      const actions = row(node("code", item.path.join(" › ")), field("值", value),
-        control("应用", async () => { await write(item.locked || undefined); await search(); }),
-        control(item.locked ? "解除锁定" : "锁定", async () => { await write(!item.locked); await search(); }));
+      const actions = row(node("code", item.path.join(" › ")), localize(field("", value), "textContent", "值"),
+        control(t("应用"), async () => { await write(item.locked || undefined); await search(); }),
+        control(item.locked ? t("解除锁定") : t("锁定"), async () => { await write(!item.locked); await search(); }));
       results.append(actions);
     }
     if (page || (page + 1) * 40 < data.total) {
-      const backPage = control("上一页", () => { page--; return search(); });
-      const nextPage = control("下一页", () => { page++; return search(); });
+      const backPage = control(t("上一页"), () => { page--; return search(); });
+      const nextPage = control(t("下一页"), () => { page++; return search(); });
       backPage.disabled = page === 0;
       nextPage.disabled = (page + 1) * 40 >= data.total;
       results.append(row(backPage, nextPage));
@@ -2267,21 +2268,21 @@ async function renderDataSearch(version) {
     searchId = Number(selected.value);
     await search("data-search-switch", true).catch(failure => error(failure.message));
   };
-  const newSearch = control("打开新的搜索", () => {
+  const newSearch = control(t("打开新的搜索"), () => {
     pendingDataSearch = "data-search-new";
     openToolTab("dataSearchSession");
   });
-  const resume = control("继续已有搜索", () => openToolTab("dataSearchSession"));
+  const resume = control(t("继续已有搜索"), () => openToolTab("dataSearchSession"));
   if (locksOnly) {
     content.replaceChildren(row(newSearch, resume), summary, results);
     await search();
     return;
   }
-  content.replaceChildren(row(field("当前数据搜索", selected), newSearch, close),
-    row(field("搜索游戏中的值", query), field("全匹配", exact), field("包含插件全局数据", plugins),
-      control("开始新搜索", () => search("data-search-start", true))),
-    row(field("筛选已有结果", mode), control("继续筛选", () => search("data-search-refine", true)), back,
-      control("查看已锁定的数据", () => selectTool("dataSearch"))), summary, results);
+  content.replaceChildren(row(localize(field("", selected), "textContent", "当前数据搜索"), newSearch, close),
+    row(localize(field("", query), "textContent", "搜索游戏中的值"), localize(field("", exact), "textContent", "全匹配"), localize(field("", plugins), "textContent", "包含插件全局数据"),
+      control(t("开始新搜索"), () => search("data-search-start", true))),
+    row(localize(field("", mode), "textContent", "筛选已有结果"), control(t("继续筛选"), () => search("data-search-refine", true)), back,
+      control(t("查看已锁定的数据"), () => selectTool("dataSearch"))), summary, results);
   const initial = pendingDataSearch;
   pendingDataSearch = undefined;
   await search(initial);
@@ -2301,39 +2302,39 @@ function mtoolLockPair() {
   files.type = "file";
   files.accept = ".json,.zip,application/json,application/zip";
   files.multiple = true;
-  const labels = { variables: "变量", switches: "开关" };
+  const labels = { variables: t("变量"), switches: t("开关") };
   function load({ sections, locks }) {
-    const counts = sections.map(section => `${locks.filter(entry => entry.section === section).length} 项${labels[section]}`);
-    if (confirm(`应用 ${counts.join("、")}锁定？将替换这些类别中现有的锁定。`)) {
+    const counts = sections.map(section => t("{arg1} 项{arg2}", { arg1: locks.filter(entry => entry.section === section).length, arg2: labels[section] }));
+    if (confirm(t("应用 {arg1}锁定？将替换这些类别中现有的锁定。", { arg1: counts.join("、") }))) {
       return command("lock-preset-apply", "", { sections, locks });
     }
   }
-  return row(field("MTool 变量和开关锁定文件", files),
-    button("一并导入 MTool 锁定", async () => {
+  return row(localize(field("", files), "textContent", "MTool 变量和开关锁定文件"),
+    localize(button("", async () => {
       const picked = [...files.files];
       if (picked.some(file => /\.zip$/i.test(file.name))) {
-        if (picked.length !== 1 || picked[0].size > 2 * mtoolLockLimit + 64 * 1024) throw new Error("请选择一份 MTool 锁定 ZIP。");
+        if (picked.length !== 1 || picked[0].size > 2 * mtoolLockLimit + 64 * 1024) throw new Error(t("请选择一份 MTool 锁定 ZIP。"));
         await load(await lockPreset({ archive: picked[0] }));
         return;
       }
-      if (!picked.length || picked.length > 2) throw new Error("请选择 varLock.json 或 swLock.json。");
+      if (!picked.length || picked.length > 2) throw new Error(t("请选择 varLock.json 或 swLock.json。"));
       const sections = [];
       const locks = [];
       for (const file of picked) {
         const section = Object.keys(mtoolLockFiles).find(kind => mtoolLockFiles[kind].toLowerCase() === file.name.toLowerCase());
-        if (!section || sections.includes(section) || file.size > mtoolLockLimit) throw new Error("请选择 varLock.json 或 swLock.json。");
+        if (!section || sections.includes(section) || file.size > mtoolLockLimit) throw new Error(t("请选择 varLock.json 或 swLock.json。"));
         try { locks.push(...importMToolLocks(await file.text(), section)); }
-        catch { throw new Error(`无法读取 ${file.name}。`); }
+        catch { throw new Error(t("无法读取 {arg1}。", { arg1: file.name })); }
         sections.push(section);
       }
       await load({ sections, locks });
-    }),
-    button("读取附带的 MTool 锁定", async () => load(await lockPreset({ mtool: "pair" }))),
-    button("导出 MTool 锁定 ZIP", async () => {
+    }), "textContent", "一并导入 MTool 锁定"),
+    localize(button("", async () => load(await lockPreset({ mtool: "pair" }))), "textContent", "读取附带的 MTool 锁定"),
+    localize(button("", async () => {
       const { locks } = await command("lock-preset-read");
       const portable = locks.filter(lock => Object.hasOwn(mtoolLockFiles, lock.section));
       downloadLockData(await lockPreset({ exportArchive: portable }), "MTool-locks.zip");
-    }));
+    }), "textContent", "导出 MTool 锁定 ZIP"));
 }
 
 function lockFiles(kind) {
@@ -2344,7 +2345,7 @@ function lockFiles(kind) {
   const name = mtoolLockFiles[kind];
   file.setAttribute("aria-label", name);
   const load = locks => {
-    if (confirm(`应用 ${locks.length} 项 MTool 锁定？此类现有锁定将被替换。`)) {
+    if (confirm(t("应用 {arg1} 项 MTool 锁定？此类现有锁定将被替换。", { arg1: locks.length }))) {
       return command("lock-preset-apply", kind, { locks });
     }
   };
@@ -2361,18 +2362,18 @@ function lockFiles(kind) {
       await load(locks);
       if (generation === version) await refresh();
     } catch (failure) {
-      if (generation === version) error(failure.message === "mtool-lock-format" ? "无法读取此类型的 MTool 锁定文件。" : failure.message);
+      if (generation === version) error(failure.message === "mtool-lock-format" ? t("无法读取此类型的 MTool 锁定文件。") : failure.message);
     }
   };
-  const save = button("保存锁定状态", async () => {
+  const save = localize(button("", async () => {
     const { locks } = await command("lock-preset-read");
     downloadLockData(new Blob([exportMToolLocks(locks, kind)], { type: "application/json" }), name);
     return { keepOpen: true };
-  });
-  const read = node("button", "读取锁定状态");
+  }), "textContent", "保存锁定状态");
+  const read = localize(node("button", ""), "textContent", "读取锁定状态");
   read.type = "button";
   read.onclick = () => file.click();
-  return [save, read, button("读取游戏附带的锁定文件", async () => load((await lockPreset({ mtool: kind })).locks)), file];
+  return [save, read, localize(button("", async () => load((await lockPreset({ mtool: kind })).locks)), "textContent", "读取游戏附带的锁定文件"), file];
 }
 
 function jsonHighlighted(text) {
@@ -2397,16 +2398,16 @@ function renderJsonNodes(parent, object, path, navigate) {
     const value = object[key];
     const route = [...path, key];
     const heading = node("code", JSON.stringify(key), "json-key");
-    const open = node("button", "编辑");
+    const open = localize(node("button", ""), "textContent", "编辑");
     open.type = "button";
-    open.setAttribute("aria-label", `编辑字段 ${key}`);
+    localize(open, "aria-label", "编辑字段 {arg1}", { arg1: key });
     open.onclick = () => navigate(route);
     if (value && typeof value === "object") {
       const branch = node("details", "", "json-branch");
       const array = Array.isArray(value);
       const size = array ? value.length : Object.keys(value).length;
       const summary = node("summary");
-      summary.append(heading, `: ${array ? "[" : "{"} ${size} 项 ${array ? "]" : "}"}`);
+      summary.append(heading, t(": {arg1} {arg2} 项 {arg3}", { arg1: array ? "[" : "{", arg2: size, arg3: array ? "]" : "}" }));
       const actions = node("div", "", "json-branch-body");
       actions.append(open);
       branch.append(summary, actions);
@@ -2431,7 +2432,7 @@ function renderJsonNodes(parent, object, path, navigate) {
   for (let start = 0; start < keys.length; start += block) {
     const range = node("details", "", "json-branch");
     const children = node("div", "", "json-branch-body");
-    range.append(node("summary", `${start + 1}–${Math.min(start + block, keys.length)} 项`), children);
+    range.append(localize(node("summary", ""), "textContent", "{arg1}–{arg2} 项", { arg1: start + 1, arg2: Math.min(start + block, keys.length) }), children);
     range.addEventListener("toggle", () => {
       if (!range.open || children.childElementCount) return;
       for (const key of keys.slice(start, start + block)) add(children, key);
@@ -2442,22 +2443,22 @@ function renderJsonNodes(parent, object, path, navigate) {
 
 async function renderGameDataEditor(version) {
   const part = document.createElement("select");
-  part.setAttribute("aria-label", "要编辑的游戏数据");
-  for (const [key, label] of [["contents", "当前进度"], ["config", "游戏配置"], ["global", "读档索引"]]) {
+  localize(part, "aria-label", "要编辑的游戏数据");
+  for (const [key, label] of [["contents", t("当前进度")], ["config", t("游戏配置")], ["global", t("读档索引")]]) {
     part.append(option(key, label));
   }
   const editor = document.createElement("textarea");
   editor.rows = 16;
   editor.spellcheck = false;
   editor.wrap = "off";
-  editor.setAttribute("aria-label", "游戏数据 JSON");
+  localize(editor, "aria-label", "游戏数据 JSON");
   const sourceView = node("div", "", "tool-json-editor");
   const highlight = node("pre", "", "tool-json-highlight");
   highlight.setAttribute("aria-hidden", "true");
   sourceView.append(highlight, editor);
   const mode = document.createElement("select");
-  mode.setAttribute("aria-label", "数据编辑方式");
-  mode.append(option("json", "JSON 文本"), option("tree", "按结构编辑"));
+  localize(mode, "aria-label", "数据编辑方式");
+  mode.append(localize(option("json", ""), "textContent", "JSON 文本"), localize(option("tree", ""), "textContent", "按结构编辑"));
   mode.value = "tree";
   const tree = node("div", "", "tool-list");
   let path = [];
@@ -2465,9 +2466,9 @@ async function renderGameDataEditor(version) {
   const future = [];
   const status = node("p", "", "detail");
   status.setAttribute("role", "status");
-  const load = node("button", "刷新当前游戏数据");
-  const apply = node("button", "应用此部分");
-  const applyAll = node("button", "应用已修改部分");
+  const load = localize(node("button", ""), "textContent", "刷新当前游戏数据");
+  const apply = localize(node("button", ""), "textContent", "应用此部分");
+  const applyAll = localize(node("button", ""), "textContent", "应用已修改部分");
   const drafts = {};
   const originals = {};
   let ready = false;
@@ -2530,13 +2531,13 @@ async function renderGameDataEditor(version) {
     function define(owner, key, newValue) {
       Object.defineProperty(owner, key, { value: newValue, writable: true, enumerable: true, configurable: true });
     }
-    const back = navigate("返回上一级", () => selectPath(path.slice(0, -1)));
+    const back = navigate(t("返回上一级"), () => selectPath(path.slice(0, -1)));
     back.disabled = !path.length;
-    const undo = navigate("撤销结构修改", () => {
+    const undo = navigate(t("撤销结构修改"), () => {
       future.push(drafts[part.value]);
       updateText(history.pop());
     });
-    const redo = navigate("重做结构修改", () => {
+    const redo = navigate(t("重做结构修改"), () => {
       history.push(drafts[part.value]);
       updateText(future.pop());
     });
@@ -2545,9 +2546,9 @@ async function renderGameDataEditor(version) {
     const search = input("", "text");
     search.maxLength = 100;
     const matches = node("div", "", "tool-list");
-    const find = navigate("查找字段", () => {
+    const find = navigate(t("查找字段"), () => {
       const query = search.value.trim().toLowerCase();
-      if (!query) throw new Error("请输入要查找的字段名或值。");
+      if (!query) throw new Error(t("请输入要查找的字段名或值。"));
       matches.replaceChildren();
       let visited = 0;
       function collect(value, route) {
@@ -2556,7 +2557,7 @@ async function renderGameDataEditor(version) {
         if (route.length && (String(route.at(-1)).toLowerCase().includes(query) ||
             (!object && String(value).toLowerCase().includes(query)))) {
           matches.append(row(node("code", route.join(" › ")),
-            navigate("转到字段", () => selectPath(route))));
+            navigate(t("转到字段"), () => selectPath(route))));
         }
         if (object && route.length < 32) {
           for (const key of Object.keys(value)) {
@@ -2566,21 +2567,21 @@ async function renderGameDataEditor(version) {
         }
       }
       collect(data, []);
-      if (!matches.childElementCount) matches.append(node("p", "没有匹配的字段。", "detail"));
-      if (visited >= 20000 || matches.childElementCount >= 80) matches.append(node("p", "已达到本次搜索上限。", "detail"));
+      if (!matches.childElementCount) matches.append(localize(node("p", "", "detail"), "textContent", "没有匹配的字段。"));
+      if (visited >= 20000 || matches.childElementCount >= 80) matches.append(localize(node("p", "", "detail"), "textContent", "已达到本次搜索上限。"));
     });
-    tree.append(row(back, node("code", path.join(" › ") || "根节点"), undo, redo), row(field("搜索字段名或值", search), find), matches);
+    tree.append(row(back, node("code", path.join(" › ") || t("根节点")), undo, redo), row(localize(field("", search), "textContent", "搜索字段名或值"), find), matches);
     if (path.length) {
       tree.append(row(
-        navigate("导出所选数据", () => {
+        navigate(t("导出所选数据"), () => {
           const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
           const link = node("a");
-          link.download = "游戏数据.json";
+          link.download = t("游戏数据.json");
           link.href = url;
           link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
         }),
-        navigate("复制所选字段", () => {
+        navigate(t("复制所选字段"), () => {
           if (busy) return;
           const owner = at(data, path.slice(0, -1));
           const key = path.at(-1);
@@ -2593,7 +2594,7 @@ async function renderGameDataEditor(version) {
           }
           changeData(data);
         }),
-        navigate("移除所选字段", () => {
+        navigate(t("移除所选字段"), () => {
           if (busy) return;
           const owner = at(data, path.slice(0, -1));
           const key = path.at(-1);
@@ -2609,33 +2610,33 @@ async function renderGameDataEditor(version) {
       const name = input("", "text");
       name.maxLength = 1024;
       const initial = input("null", "text");
-      const create = navigate(array ? "追加项目" : "插入字段", () => {
+      const create = navigate(array ? t("追加项目") : t("插入字段"), () => {
         if (busy) return;
         const next = JSON.parse(initial.value);
         if (array) value.push(next);
         else {
-          if (Object.hasOwn(value, name.value)) throw new Error("该字段已存在。");
+          if (Object.hasOwn(value, name.value)) throw new Error(t("该字段已存在。"));
           define(value, name.value, next);
         }
         changeData(data);
       });
-      newField.append(node("summary", array ? "添加数组项目" : "添加对象字段"),
-        row(...(array ? [] : [field("新字段名", name)]), field("初始 JSON 值", initial), create));
+      newField.append(node("summary", array ? t("添加数组项目") : t("添加对象字段")),
+        row(...(array ? [] : [localize(field("", name), "textContent", "新字段名")]), localize(field("", initial), "textContent", "初始 JSON 值"), create));
       tree.append(newField);
       const nodes = node("section", "", "tool-json-tree");
-      nodes.setAttribute("aria-label", "JSON 树");
+      localize(nodes, "aria-label", "JSON 树");
       renderJsonNodes(nodes, value, path, selectPath);
       tree.append(nodes);
     } else {
       const draft = input(JSON.stringify(value), "text");
-      const change = navigate("修改字段", () => {
+      const change = navigate(t("修改字段"), () => {
         if (!path.length || busy) return;
         const updated = JSON.parse(draft.value);
         const owner = at(data, path.slice(0, -1));
         define(owner, path.at(-1), updated);
         changeData(data);
       });
-      tree.append(row(field("字段 JSON 值", draft), change));
+      tree.append(row(localize(field("", draft), "textContent", "字段 JSON 值"), change));
     }
   }
   function safeRenderTree() {
@@ -2655,7 +2656,7 @@ async function renderGameDataEditor(version) {
         originals[name] = drafts[name];
       }
       editor.value = drafts[part.value];
-      status.textContent = snapshot.mapName ? `已读取 ${snapshot.mapName} 的游戏数据。` : "已读取当前游戏数据。";
+      status.textContent = snapshot.mapName ? t("已读取 {arg1} 的游戏数据。", { arg1: snapshot.mapName }) : t("已读取当前游戏数据。");
       ready = true;
       resetTree();
     } catch (failure) {
@@ -2678,11 +2679,11 @@ async function renderGameDataEditor(version) {
     updateControls();
   };
   load.onclick = () => {
-    if (!ready || confirm("重新读取当前游戏数据并替换编辑中的内容？")) void read();
+    if (!ready || confirm(t("重新读取当前游戏数据并替换编辑中的内容？"))) void read();
   };
   apply.onclick = async () => {
     const key = part.value;
-    if (!confirm("将编辑后的数据应用到当前游戏？")) return;
+    if (!confirm(t("将编辑后的数据应用到当前游戏？"))) return;
     busy = true;
     updateControls();
     try {
@@ -2690,7 +2691,7 @@ async function renderGameDataEditor(version) {
       const file = new File([editor.value], `${key}.json`, { type: "application/json" });
       await restoreRawBackup(file, key);
       originals[key] = drafts[key];
-      if (version === generation) status.textContent = "已应用。";
+      if (version === generation) localize(status, "textContent", "已应用。");
     } catch (failure) {
       if (version === generation) error(failure.message);
     } finally {
@@ -2700,14 +2701,14 @@ async function renderGameDataEditor(version) {
   };
   applyAll.onclick = async () => {
     const changed = Object.fromEntries(Object.entries(drafts).filter(([key, value]) => originals[key] !== value));
-    if (!confirm("应用所有已修改的游戏数据？")) return;
+    if (!confirm(t("应用所有已修改的游戏数据？"))) return;
     busy = true;
     updateControls();
     try {
       error();
       await applyGameDataDraft(changed);
       Object.assign(originals, changed);
-      if (version === generation) status.textContent = "已应用。";
+      if (version === generation) localize(status, "textContent", "已应用。");
     } catch (failure) {
       if (version === generation) error(failure.message);
     } finally {
@@ -2715,7 +2716,7 @@ async function renderGameDataEditor(version) {
       updateControls();
     }
   };
-  content.replaceChildren(row(field("要编辑的游戏数据", part), field("数据编辑方式", mode), load, apply, applyAll), sourceView, tree, status);
+  content.replaceChildren(row(localize(field("", part), "textContent", "要编辑的游戏数据"), localize(field("", mode), "textContent", "数据编辑方式"), load, apply, applyAll), sourceView, tree, status);
   await read();
 }
 
@@ -2733,7 +2734,7 @@ async function refresh() {
       const { rows } = await command("render-filters");
       if (version !== generation) return;
       content.replaceChildren();
-      if (!rows.length) content.append(node("p", "当前场景没有可切换的滤镜。", "detail"));
+      if (!rows.length) content.append(localize(node("p", "", "detail"), "textContent", "当前场景没有可切换的滤镜。"));
       for (const filter of rows) {
         const enabled = checked(filter.enabled);
         enabled.onchange = async () => {
@@ -2754,17 +2755,17 @@ async function refresh() {
     if (kind === "dataSearch" || kind === "dataSearchSession") return await renderDataSearch(version);
     if (kind === "gamepad") {
       const devices = node("div", "", "tool-list");
-      const editor = node("section", "正在读取映射。", "tool-gamepad-editor");
-      editor.setAttribute("aria-label", "键盘与手柄映射");
+      const editor = localize(node("section", "", "tool-gamepad-editor"), "textContent", "正在读取映射。");
+      localize(editor, "aria-label", "键盘与手柄映射");
       function report() {
         let pads;
         try { pads = Array.from(navigator.getGamepads?.() ?? []).filter(pad => pad?.connected); }
         catch { pads = []; }
-        devices.replaceChildren(...(pads.length ? pads.map(pad => row(node("b", pad.id || `手柄 ${pad.index + 1}`),
-          node("span", `${pad.buttons.length} 个按键 · ${pad.axes.length} 条轴`, "detail"))) :
-          [node("p", "未检测到手柄。连接后按一次手柄按键可让浏览器识别。", "detail")]));
+        devices.replaceChildren(...(pads.length ? pads.map(pad => row(node("b", pad.id || t("手柄 {arg1}", { arg1: pad.index + 1 })),
+          localize(node("span", "", "detail"), "textContent", "{arg1} 个按键 · {arg2} 条轴", { arg1: pad.buttons.length, arg2: pad.axes.length }))) :
+          [localize(node("p", "", "detail"), "textContent", "未检测到手柄。连接后按一次手柄按键可让浏览器识别。")]));
       }
-      content.replaceChildren(editor, devices, row(button("重新检测手柄", () => { report(); return { keepOpen: true }; })));
+      content.replaceChildren(editor, devices, row(localize(button("", () => { report(); return { keepOpen: true }; }), "textContent", "重新检测手柄")));
       report();
       await renderControls(editor);
       return;
@@ -2772,7 +2773,7 @@ async function refresh() {
     if (kind === "eventCommands") {
       if (!selectedEventPage) return;
       const { mapId, event, page, execution, live, source } = selectedEventPage;
-      const back = node("button", "关闭解释器");
+      const back = localize(node("button", ""), "textContent", "关闭解释器");
       back.type = "button";
       back.onclick = () => {
         tabLinks.get("eventCommands")?.remove();
@@ -2809,7 +2810,7 @@ async function refresh() {
       keyword.maxLength = 100;
       let searchSequence = 0;
       async function searchWorld(query, cursor) {
-        if (!query) { error("输入事件名称、地图名称或编号。"); return; }
+        if (!query) { error(t("输入事件名称、地图名称或编号。")); return; }
         error();
         const request = ++searchSequence;
         const result = await findMapEvents(query, cursor);
@@ -2822,17 +2823,17 @@ async function refresh() {
           const mapName = label.mapLabel ? bilingualText(label.mapLabel) : event.mapName;
           const entry = row(bilingualName("b", label, `#${event.id} `),
             node("span", `${mapName} · (${event.x}, ${event.y})`, "detail"),
-            button("传送", async () => {
+            localize(button("", async () => {
               await command("transfer", "", { id: event.mapId, x: event.x, y: event.y });
               return { close: true };
-            }));
+            }), "textContent", "传送"));
           if (event.note) entry.append(node("p", event.note, "detail"));
           results.append(entry);
         }
-        if (!result.events.length) results.append(node("p", "本批地图没有匹配的事件。", "detail"));
-        if (result.limited) results.append(node("p", "部分地图数据无法读取。", "detail"));
+        if (!result.events.length) results.append(localize(node("p", "", "detail"), "textContent", "本批地图没有匹配的事件。"));
+        if (result.limited) results.append(localize(node("p", "", "detail"), "textContent", "部分地图数据无法读取。"));
         if (result.nextCursor) {
-          const next = node("button", "继续搜索");
+          const next = localize(node("button", ""), "textContent", "继续搜索");
           next.onclick = async () => {
             next.disabled = true;
             try { await searchWorld(query, result.nextCursor); }
@@ -2842,7 +2843,7 @@ async function refresh() {
           results.append(next);
         }
       }
-      const searchButton = node("button", "搜索全部地图");
+      const searchButton = localize(node("button", ""), "textContent", "搜索全部地图");
       searchButton.onclick = async () => {
         searchButton.disabled = true;
         try { await searchWorld(keyword.value.trim()); }
@@ -2850,7 +2851,7 @@ async function refresh() {
         finally { searchButton.disabled = false; }
       };
       keyword.onkeydown = event => { if (event.key === "Enter" && !event.isComposing) searchButton.click(); };
-      content.append(row(field("事件名称或编号", keyword), searchButton), results);
+      content.append(row(localize(field("", keyword), "textContent", "事件名称或编号"), searchButton), results);
       return;
     }
     const data = await command("overview");
@@ -2864,38 +2865,38 @@ async function refresh() {
     if (kind === "audio") {
       const { tracks } = await listAudio();
       if (version !== generation) return;
-      if (data.previewBgm) content.append(row(node("span", data.previewBgm), button("停止试听", () => command("audio-stop"))));
+      if (data.previewBgm) content.append(row(node("span", data.previewBgm), localize(button("", () => command("audio-stop")), "textContent", "停止试听")));
       const filtered = tracks.filter(track => track.toLowerCase().includes(search.value.trim().toLowerCase()));
-      if (!filtered.length) content.append(node("p", "没有匹配的曲目。", "detail"));
+      if (!filtered.length) content.append(localize(node("p", "", "detail"), "textContent", "没有匹配的曲目。"));
       filtered.slice(0, 35).forEach(track => content.append(row(node("b", track),
-        button("试听", () => command("audio-play", "", { value: track })))));
-      if (filtered.length > 35) content.append(node("p", "请按名称进一步筛选。", "detail"));
+        localize(button("", () => command("audio-play", "", { value: track })), "textContent", "试听"))));
+      if (filtered.length > 35) content.append(localize(node("p", "", "detail"), "textContent", "请按名称进一步筛选。"));
       return;
     }
     if (kind === "overview") return overview(data, overviewOpen);
     if (!data.ready) {
-      content.append(node("p", "请先开始游戏或读档。", "detail"));
+      content.append(localize(node("p", "", "detail"), "textContent", "请先开始游戏或读档。"));
       return;
     }
     if (kind === "actors") return await renderActorBrowser(data, version);
     if (kind === "interpreter") {
       const { active } = await command("interpreter");
       if (version !== generation) return;
-      if (!active.length) content.append(node("p", "当前没有正在执行的事件。", "detail"));
+      if (!active.length) content.append(localize(node("p", "", "detail"), "textContent", "当前没有正在执行的事件。"));
       for (const item of active) {
         const section = node("section", undefined, "tool-entry");
-        const source = { map: "地图", parallel: "并行地图", common: "并行公共", battle: "战斗" }[item.source];
+        const source = { map: t("地图"), parallel: t("并行地图"), common: t("并行公共"), battle: t("战斗") }[item.source];
         const line = row(bilingualName("b", item, item.id ? `#${item.id} ` : ""),
-          node("span", `${source}${item.depth ? " · 子事件" : ""} · 指令 ${Math.min(item.index + 1, item.length)} / ${item.length}`));
-        const open = node("button", "查看指令");
+          node("span", t("{arg1}{arg2} · 指令 {arg3} / {arg4}", { arg1: source, arg2: item.depth ? t(" · 子事件") : "", arg3: Math.min(item.index + 1, item.length), arg4: item.length })));
+        const open = localize(node("button", ""), "textContent", "查看指令");
         open.type = "button";
         open.onclick = () => openEventPage(data.map, item, undefined, null, true);
         line.append(open);
-        if (item.depth === 0 && item.source === "map") line.append(button("终止事件", async () => {
-          if (confirm("终止当前事件？尚未执行的指令会被跳过。")) {
+        if (item.depth === 0 && item.source === "map") line.append(localize(button("", async () => {
+          if (confirm(t("终止当前事件？尚未执行的指令会被跳过。"))) {
             await command("stop-interpreter", "", { id: item.id, index: item.index, token: item.token });
           }
-        }));
+        }), "textContent", "终止事件"));
         section.append(line);
         content.append(section);
       }
@@ -2905,22 +2906,22 @@ async function refresh() {
     if (inventorySections.includes(kind)) {
       const only = checked(ownedOnly);
       only.onchange = () => { ownedOnly = only.checked; void refresh(); };
-      pageActions.push(field("只显示已拥有", only));
+      pageActions.push(localize(field("", only), "textContent", "只显示已拥有"));
     }
     if (["skills", "states", "parameters", "classes"].includes(kind)) {
       const { rows } = await command("list", "actors", { all: true });
       if (version !== generation) return;
-      if (!rows.length) { content.append(node("p", "当前没有队伍角色。")); return; }
+      if (!rows.length) { content.append(localize(node("p", ""), "textContent", "当前没有队伍角色。")); return; }
       const selector = document.createElement("select");
       rows.forEach(item => selector.append(option(item.id, item.name)));
       if (!rows.some(item => item.id === actorId)) actorId = rows[0].id;
       selector.value = actorId;
       selector.onchange = () => { actorId = Number(selector.value); void refresh(); };
-      pageActions.push(field("角色", selector));
+      pageActions.push(localize(field("", selector), "textContent", "角色"));
       if (kind === "classes") {
         const keep = checked(keepClassExp);
         keep.onchange = () => { keepClassExp = keep.checked; };
-        pageActions.push(field("切换时保留当前经验", keep));
+        pageActions.push(localize(field("", keep), "textContent", "切换时保留当前经验"));
       }
     }
     const isMap = kind === "maps" || kind === "mapEx";
@@ -2929,7 +2930,7 @@ async function refresh() {
     if (Object.hasOwn(mtoolLockFiles, kind)) pageActions.push(...lockFiles(kind));
     if (isMap && result.rows.length) {
       const picker = document.createElement("select");
-      picker.setAttribute("aria-label", "地图");
+      localize(picker, "aria-label", "地图");
       let chosen = result.rows.find(entry => entry.id === selectedMapId) ??
         result.rows.find(entry => entry.id === data.map) ?? result.rows[0];
       picker.append(...result.rows.map(entry => option(entry.id, bilingualText(entry, `#${entry.id} `))));
@@ -2945,12 +2946,12 @@ async function refresh() {
         if (mapQuery) mapQuery.value = "";
         displayMap();
       };
-      const mapTop = row(field("地图", picker));
+      const mapTop = row(localize(field("", picker), "textContent", "地图"));
       mapTop.classList.add("tool-map-picker");
-      if (mapQuery) mapTop.append(field("搜索此地图事件", mapQuery));
+      if (mapQuery) mapTop.append(localize(field("", mapQuery), "textContent", "搜索此地图事件"));
       if (kind === "maps") {
         const cache = node("details", "", "tool-map-controls");
-        cache.append(node("summary", "地图缓存"), renderMapCache());
+        cache.append(localize(node("summary", ""), "textContent", "地图缓存"), renderMapCache());
         mapTop.append(cache);
       }
       content.append(mapTop, workspace);
@@ -2960,7 +2961,7 @@ async function refresh() {
         const grid = node("div", "", "tool-value-columns");
         const midpoint = Math.ceil(result.rows.length / 2);
         grid.append(renderValueTable(kind, result.rows.slice(0, midpoint)),
-          renderValueTable(kind, result.rows.slice(midpoint), `${sections[kind]}（续）`));
+          renderValueTable(kind, result.rows.slice(midpoint), t("{arg1}（续）", { arg1: t(sections[kind]) })));
         content.append(grid);
       } else {
         content.append(renderValueTable(kind, result.rows));
@@ -2969,7 +2970,7 @@ async function refresh() {
       content.append(...result.rows.map(item => drawRow(kind, item, data)));
     }
     updateToolbar(pageActions);
-    if (result.total === 0) content.append(node("p", "没有匹配的条目。", "detail"));
+    if (result.total === 0) content.append(localize(node("p", "", "detail"), "textContent", "没有匹配的条目。"));
   } catch (failure) {
     if (version === generation) error(failure.message);
   }
@@ -3006,14 +3007,14 @@ function renderDialogueLog(version) {
           const phrases = node("div");
           phrases.append(node("p", entry.text), node("p", entry.translated, "detail"));
           if (analysis.checked) {
-            const source = { dictionary: "词表", live: "实时翻译", missing: "未匹配", disabled: "原文" }[entry.source] ?? entry.source;
+            const source = { dictionary: t("词表"), live: t("实时翻译"), missing: t("未匹配"), disabled: t("原文") }[entry.source] ?? entry.source;
             phrases.append(node("p", [source, entry.key, entry.suggestion && entry.suggestion !== entry.translated ?
-              `词表译文 ${entry.suggestion}` : ""].filter(Boolean).join(" · "), "detail"));
+              t("词表译文 {arg1}", { arg1: entry.suggestion }) : ""].filter(Boolean).join(" · "), "detail"));
           }
-          line.append(phrases, field("有误？", issue));
+          line.append(phrases, localize(field("", issue), "textContent", "有误？"));
           return line;
         }));
-        if (!rows.length) list.append(node("p", "还没有对白记录。", "detail"));
+        if (!rows.length) list.append(localize(node("p", "", "detail"), "textContent", "还没有对白记录。"));
         if (auto.checked) get("tools-body").scrollTop = get("tools-body").scrollHeight;
       }
     } catch (failure) {
@@ -3022,20 +3023,20 @@ function renderDialogueLog(version) {
       if (active() && request === revision) timer = setTimeout(read, 700);
     }
   }
-  const clear = button("清除日志", async () => {
+  const clear = localize(button("", async () => {
     ++revision;
     try { await command("translation-log-clear"); flagged.clear(); }
     finally { if (active()) void read(); }
     return { keepOpen: true };
-  });
+  }), "textContent", "清除日志");
   analysis.onchange = () => { previous = ""; void read(); };
-  const exportIssues = button("导出标记", () => {
+  const exportIssues = localize(button("", () => {
     const rows = latest.filter(entry => flagged.has(entry.text));
-    if (!rows.length) throw new Error("请先标记有误的对白。");
+    if (!rows.length) throw new Error(t("请先标记有误的对白。"));
     downloadLockData(new Blob([JSON.stringify(rows, null, 2)], { type: "application/json" }), "translation-issues.json");
     return { keepOpen: true };
-  });
-  updateToolbar([field("自动滚动", auto), field("翻译来源", analysis), exportIssues, clear]);
+  }), "textContent", "导出标记");
+  updateToolbar([localize(field("", auto), "textContent", "自动滚动"), localize(field("", analysis), "textContent", "翻译来源"), exportIssues, clear]);
   content.replaceChildren(list);
   void read();
 }
@@ -3044,7 +3045,7 @@ search.oninput = () => { void refresh(); };
 get("tools-refresh").onclick = () => { error(); void refresh(); };
 get("tools-close").onclick = () => dialog.close();
 export function backupTitle(record) {
-  const parts = [record.label, new Date(record.at).toLocaleString()];
+  const parts = [record.label, new Date(record.at).toLocaleString(currentLocale())];
   if (record.mapName) parts.push(record.mapName);
   if (Number.isSafeInteger(record.playtime) && record.playtime >= 0) {
     const { playtime } = record;

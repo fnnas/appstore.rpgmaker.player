@@ -1,7 +1,7 @@
 {
   ".url": {
     "appstore.rpgmaker.player.main": {
-      "title": "RPG Maker 游戏库",
+      "title": "${entry.title}",
       "icon": "images/icon_{0}.png",
       "type": "iframe",
       "protocol": "",
@@ -11,7 +11,7 @@
       "allUsers": true
     },
     "appstore.rpgmaker.player.open": {
-      "title": "RPG Maker 游戏库",
+      "title": "${entry.title}",
       "icon": "images/icon_{0}.png",
       "type": "iframe",
       "protocol": "",
