@@ -1,0 +1,26 @@
+{
+  ".url": {
+    "appstore.rpgmaker.player.main": {
+      "title": "RPG Maker 游戏库",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/appstore-rpgmaker-player",
+      "gatewaySocket": "app.sock",
+      "url": "/app/appstore-rpgmaker-player/",
+      "allUsers": true
+    },
+    "appstore.rpgmaker.player.open": {
+      "title": "RPG Maker 游戏库",
+      "icon": "images/icon_{0}.png",
+      "type": "iframe",
+      "protocol": "",
+      "gatewayPrefix": "/app/appstore-rpgmaker-player/open",
+      "gatewaySocket": "app.sock",
+      "url": "/app/appstore-rpgmaker-player/open",
+      "fileTypes": ["html", "htm", "exe", "rpgproject", "rmmzproject", "rxproj", "rvproj", "rvproj2"],
+      "noDisplay": true,
+      "allUsers": true
+    }
+  }
+}

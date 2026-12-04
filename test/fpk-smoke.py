@@ -1,0 +1,89 @@
+"""Validate the contents and checksums of a built FPK."""
+
+import argparse
+import configparser
+import hashlib
+import io
+import json
+import struct
+import tarfile
+from pathlib import Path, PurePosixPath
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def read_manifest(data):
+    return dict(line.split("=", 1) for line in data.decode("utf-8").splitlines()
+                if line and not line.startswith("#"))
+
+
+def file_bytes(archive, name):
+    require(archive.getmember(name).isfile(), f"Expected a regular file at {name}")
+    with archive.extractfile(name) as member:
+        return member.read()
+
+
+def check_members(archive):
+    for member in archive:
+        path = PurePosixPath(member.name)
+        require(not path.is_absolute() and ".." not in path.parts, f"Unexpected member path {member.name}")
+        require(not path.parts or path.parts[0] not in {"test", "tmp"}, f"Test data included in FPK at {member.name}")
+        require(member.isfile() or member.isdir(), f"Unexpected member type at {member.name}")
+
+
+def verify(package, source_manifest):
+    data = package.read_bytes()
+    sidecar = package.with_suffix(".fpk.sha256").read_text(encoding="ascii").split()
+    require(sidecar == [hashlib.sha256(data).hexdigest(), package.name], "FPK SHA-256 mismatch")
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as outer:
+        check_members(outer)
+        manifest = read_manifest(file_bytes(outer, "manifest"))
+        require(manifest["appname"] == "appstore.rpgmaker.player", "Unexpected app name")
+        require(manifest["version"] == source_manifest["version"], "Package version differs from the checkout")
+        require(manifest["install_dep_apps"] == "bunjs", "Missing Bun dependency")
+        require(manifest["desc"] == "${manifest.desc}", "Missing localized description reference")
+        for locale in ["en", "zh-CN", "zh-TW"]:
+            translation = configparser.ConfigParser(interpolation=None)
+            translation.read_string(file_bytes(outer, f"i18n/{locale}").decode("utf-8"))
+            require(translation["manifest"]["desc"].strip('" '), f"Missing description for {locale}")
+        for member in outer:
+            if member.isfile() and member.name.startswith("cmd/"):
+                require(member.mode == 0o755 and b"\r" not in file_bytes(outer, member.name),
+                        f"Invalid lifecycle script {member.name}")
+        app = file_bytes(outer, "app.tgz")
+        require(manifest["checksum"] == hashlib.md5(app).hexdigest(), "app.tgz checksum mismatch")
+        with tarfile.open(fileobj=io.BytesIO(app), mode="r:gz") as inner:
+            check_members(inner)
+            for name in ["server.js", "public/index.html", "public/game-tools.js", "public/runner.js"]:
+                require(inner.getmember(name).isfile(), f"Missing application component {name}")
+            entries = json.loads(file_bytes(inner, "ui/config"))[".url"]
+            for entry_id, suffix in [("main", ""), ("open", "/open")]:
+                entry = entries[f"{manifest['appname']}.{entry_id}"]
+                require(entry["gatewaySocket"] == "app.sock", f"Wrong gateway socket for {entry_id}")
+                require(entry["gatewayPrefix"] == "/app/appstore-rpgmaker-player" + suffix,
+                        f"Wrong gateway prefix for {entry_id}")
+            for size, filename in [(64, "ICON.PNG"), (256, "ICON_256.PNG")]:
+                icon = file_bytes(outer, filename)
+                require(icon.startswith(b"\x89PNG\r\n\x1a\n") and struct.unpack("!II", icon[16:24]) == (size, size),
+                        f"Invalid package icon {filename}")
+                require(icon == file_bytes(inner, f"ui/images/icon_{size}.png"), f"Desktop icon {size} differs from the FPK")
+
+
+def main():
+    manifest = read_manifest((ROOT / "package/manifest").read_bytes())
+    default = ROOT / "dist" / f'{manifest["appname"]}.{manifest["version"]}.all.fpk'
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("package", nargs="?", type=Path, default=default)
+    args = parser.parse_args()
+    verify(args.package, manifest)
+    print(f"FPK smoke passed for {args.package.name}")
+
+
+if __name__ == "__main__":
+    main()

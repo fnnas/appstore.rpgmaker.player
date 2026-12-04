@@ -1,0 +1,110 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { absolute, AppError, inside, kind, readDirectory, readFile } from "./files.js";
+
+export function gatewayUser(headers) {
+  const uid = headers.get("x-trim-userid");
+  if (!/^(0|[1-9]\d{0,9})$/.test(uid || "") || Number(uid) > 0xffffffff) throw new AppError("login", 401);
+  return Number(uid);
+}
+
+export function fnosApi(token, socket = "/var/run/trim_open_gateway_apiscope.socket") {
+  return async (method, data) => {
+    try {
+      if (!token) throw new Error("missing token");
+      const response = await fetch("http://localhost/api/v1/trimapp", {
+        unix: socket,
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ req: `trim.file.${method}`, reqId: crypto.randomUUID(), appName: "appstore.rpgmaker.player", data }),
+        signal: AbortSignal.timeout(8000)
+      });
+      const payload = await response.json();
+      if (!response.ok || payload.code !== 0) throw new Error("api response");
+      return payload.data;
+    } catch {
+      throw new AppError("fnos-api", 503);
+    }
+  };
+}
+
+export function userScope(api, uid, games, state) {
+  // Each HTTP operation gets fresh permissions. Requests within one operation share
+  // a lookup, but do not bypass ACL checks on individual resources or saves.
+  let grants;
+  const permitted = new Map();
+  const allowedSource = file => !inside(state, file);
+  async function load() {
+    if (!grants) {
+      const result = await api("getUserAccessibleFolders", { uid });
+      if (!Array.isArray(result?.paths)) throw new AppError("fnos-api", 503);
+      grants = [games];
+      for (const raw of result.paths) {
+        try { grants.push(absolute(raw)); } catch { /* ignore unusable grants */ }
+      }
+    }
+  }
+  const contains = file => allowedSource(file) && grants.some(root => inside(root, file));
+  async function readable(file) {
+    await load();
+    if (!contains(file)) return false;
+    if (!permitted.has(file)) {
+      const rows = await api("checkUserACL", { uid, path: [file] });
+      if (!Array.isArray(rows)) throw new AppError("fnos-api", 503);
+      permitted.set(file, rows.some(row => row?.path === file && row.readable === true));
+    }
+    return permitted.get(file);
+  }
+  async function requireRead(file) {
+    if (!await readable(file)) throw new AppError("authorization", 403);
+  }
+  async function type(file) {
+    // ACL APIs can reject paths that do not exist. Only stat candidates inside grants.
+    await load();
+    if (!contains(file)) return null;
+    const result = await kind(file);
+    return result && await readable(file) ? result : null;
+  }
+  return {
+    load, contains, requireRead, type,
+    async list(file) {
+      return await type(file) === "directory" ? readDirectory(file) : [];
+    },
+    async optional(file, limit) {
+      if (await type(file) !== "file") return null;
+      try {
+        return await readFile(file, limit);
+      } catch (error) {
+        if (["too-large", "ENOENT", "EACCES", "ELOOP", "ENOTDIR", "path"].includes(error.code)) return null;
+        throw error;
+      }
+    },
+    async read(file, limit) {
+      await requireRead(file);
+      return readFile(file, limit);
+    },
+    async readAsset(root, file, limit) {
+      if (await kind(file) === "file") return this.read(file, limit);
+      let actual = root;
+      for (const segment of path.relative(root, file).split(path.sep)) {
+        const exact = path.join(actual, segment);
+        if (await kind(exact)) {
+          actual = exact;
+          continue;
+        }
+        const matches = (await this.list(actual)).filter(entry => entry.name.toLowerCase() === segment.toLowerCase());
+        if (matches.length !== 1) throw new AppError("missing", 404);
+        actual = path.join(actual, matches[0].name);
+      }
+      return this.read(actual, limit);
+    }
+  };
+}
+
+export function shareLocation(name, paths = process.env.TRIM_DATA_SHARE_PATHS || "", appDir = "/var/apps/appstore.rpgmaker.player") {
+  const shared = paths.split(":").find(value => value.endsWith(`/appstore.rpgmaker.player/${name}`));
+  if (shared) return shared;
+  const preferred = path.join(appDir, "share", "appstore.rpgmaker.player", name);
+  if (existsSync(preferred)) return preferred;
+  return path.join(appDir, "shares", name);
+}

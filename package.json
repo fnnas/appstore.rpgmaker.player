@@ -1,0 +1,19 @@
+{
+  "name": "appstore.rpgmaker.player",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "lz-string": "1.5.0",
+    "re2js": "2.10.0"
+  },
+  "scripts": {
+    "test": "bun test",
+    "test:browser": "node test/browser-smoke.js",
+    "test:fpk": "python test/fpk-smoke.py",
+    "test:nas": "node test/fnos-smoke.js",
+    "start": "bun app/server.js"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.2"
+  }
+}

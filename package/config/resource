@@ -1,0 +1,9 @@
+{
+  "api-scope": ["trim.file.userAccess", "trim.file.userAcl"],
+  "data-share": {
+    "shares": [
+      { "name": "appstore.rpgmaker.player/games" },
+      { "name": "appstore.rpgmaker.player/data" }
+    ]
+  }
+}

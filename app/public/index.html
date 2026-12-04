@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RPG Maker 游戏库</title>
+  <link rel="icon" type="image/png" href="/app/appstore-rpgmaker-player/icon.png">
+  <link rel="stylesheet" href="/app/appstore-rpgmaker-player/style.css">
+</head>
+<body>
+  <header class="app-toolbar">
+    <div id="library-actions" class="toolbar-row">
+      <h1>RPG Maker 游戏库</h1>
+      <div class="toolbar-buttons">
+        <button id="direct" class="quiet" hidden>通过端口打开</button>
+        <button id="settings" class="quiet" hidden>访问设置</button>
+        <button id="grant" class="soft" hidden>授权游戏目录</button>
+        <button id="scan">扫描应用目录</button>
+        <button id="backup-library">存档备份库</button>
+        <button id="mtool-import">导入 MTool 游戏库</button>
+        <button id="add" class="primary"><span class="button-icon" aria-hidden="true">+</span>添加游戏目录</button>
+      </div>
+    </div>
+    <div id="player-actions" class="toolbar-row" hidden>
+      <button id="back" class="quiet"><span class="button-icon" aria-hidden="true">←</span>返回游戏库</button>
+      <h1 id="playing-title"></h1>
+      <button id="tools" disabled>游戏工具</button>
+      <button id="route-stop" hidden>停止导航</button>
+      <button id="translation-original" aria-pressed="false" disabled>显示原文</button>
+      <button id="dialogue-toggle" aria-controls="dialogue-panel" aria-expanded="false" disabled>对白记录</button>
+      <button id="touch-toggle" aria-controls="touch-controls" aria-expanded="false" disabled>触屏按键</button>
+      <button id="fullscreen">全屏</button>
+    </div>
+  </header>
+  <main>
+    <p id="status" role="status" hidden></p>
+    <p id="performance-status" class="detail" role="status" hidden></p>
+    <section id="library-view" aria-labelledby="library-title">
+      <div class="section-heading">
+        <h2 id="library-title">全部游戏</h2>
+        <span id="game-count" class="item-count"></span>
+        <button id="resume-game" hidden>继续上次游戏</button>
+      </div>
+      <div id="library-filters" class="tools-filters" hidden>
+        <label class="field-label">搜索游戏<input id="game-search" type="text" maxlength="100"></label>
+        <label class="field-label">引擎<select id="game-engine-filter">
+          <option value="">全部引擎</option><option value="MV">MV</option><option value="MZ">MZ</option>
+        </select></label>
+        <label class="field-label">排序<select id="game-sort">
+          <option value="name">名称升序</option><option value="name-desc">名称降序</option>
+          <option value="recent">最近添加</option><option value="played">最近游玩</option>
+        </select></label>
+        <label class="field-label">显示方式<select id="game-view-mode">
+          <option value="auto">自动</option><option value="cover">封面</option><option value="list">列表</option>
+        </select></label>
+        <details id="game-tag-filter">
+          <summary>标签</summary>
+          <div id="game-tag-options" class="game-tag-options"></div>
+          <label class="field-label">匹配方式<select id="game-tag-match">
+            <option value="any">任一标签</option><option value="all">全部标签</option>
+          </select></label>
+        </details>
+        <button id="game-clear-filters" hidden>清除筛选</button>
+      </div>
+      <div id="library"></div>
+    </section>
+    <section id="player" aria-label="游戏画面" hidden>
+      <div id="touch-controls" hidden>
+        <div class="touch-directions" role="group" aria-label="方向">
+          <button data-key="up" data-slot="0" aria-label="上">↑</button>
+          <button data-key="left" data-slot="1" aria-label="左">←</button>
+          <button data-key="down" data-slot="2" aria-label="下">↓</button>
+          <button data-key="right" data-slot="3" aria-label="右">→</button>
+        </div>
+        <div class="touch-actions" role="group" aria-label="游戏操作">
+          <button data-key="shift" data-slot="4">冲刺</button>
+          <button data-key="escape" data-slot="5">取消</button>
+          <button data-key="ok" data-slot="6">确认</button>
+        </div>
+        <div id="touch-custom" hidden aria-label="自定义虚拟手柄"></div>
+      </div>
+      <aside id="dialogue-panel" aria-label="对白记录" hidden>
+        <div class="tool-row">
+          <label class="field-label">显示<select id="dialogue-format" aria-label="对白显示方式">
+            <option value="translated">译文优先</option><option value="original">原文</option><option value="both">原文和译文</option>
+          </select></label>
+          <button id="dialogue-copy">复制</button>
+          <button id="dialogue-clear">清空</button>
+          <button id="dialogue-close">收起</button>
+        </div>
+        <textarea id="dialogue-lines" aria-label="最近对白" readonly spellcheck="false"></textarea>
+        <p id="dialogue-status" class="detail" role="status"></p>
+      </aside>
+    </section>
+  </main>
+  <dialog id="import" aria-labelledby="import-title">
+    <form method="dialog">
+      <div class="dialog-heading"><h2 id="import-title">导入原存档</h2></div>
+      <div class="dialog-body">
+        <p class="detail">在游戏目录中发现原存档。导入后可在其他设备继续游戏。</p>
+        <div id="sources" class="source-list"></div>
+      </div>
+      <div class="dialog-actions">
+        <button value="skip">跳过</button>
+        <button id="do-import" value="import" class="primary">导入</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="game-settings" aria-labelledby="game-settings-title">
+    <div class="dialog-heading"><h2 id="game-settings-title">游戏设置</h2></div>
+    <div class="dialog-body">
+      <div class="setting-group">
+        <label class="field-label" for="game-save-path">存档位置</label>
+        <textarea id="game-save-path" readonly rows="3"></textarea>
+        <p id="game-saved-slots" class="detail"></p>
+      </div>
+      <div class="setting-group">
+        <label class="switch-row">
+          <span>启用资源白名单</span>
+          <input id="game-whitelist" type="checkbox" aria-describedby="whitelist-description">
+        </label>
+        <p id="whitelist-description" class="detail">遇到无法读取的 Live2D 模型等资源时，可以关闭此游戏的白名单。</p>
+        <label class="switch-row">
+          <span>缺失图片使用透明占位</span>
+          <input id="game-missing-images" type="checkbox" aria-describedby="missing-image-description">
+        </label>
+        <p id="missing-image-description" class="detail">下次启动时生效。仅处理可选图片，不改变资源授权。</p>
+        <label class="switch-row">
+          <span>缺失音频使用静音占位</span>
+          <input id="game-missing-audio" type="checkbox" aria-describedby="missing-audio-description">
+        </label>
+        <p id="missing-audio-description" class="detail">下次启动时生效。适用于背景音乐、音效和其他游戏音频。</p>
+        <label class="switch-row">
+          <span>优先使用游戏库翻译</span>
+          <input id="game-prefer-library-translation" type="checkbox" aria-describedby="game-prefer-library-translation-help">
+        </label>
+        <p id="game-prefer-library-translation-help" class="detail">下次启动时跳过已识别的游戏自带翻译插件。</p>
+      </div>
+      <div class="setting-group">
+        <label class="field-label" for="game-font-file">游戏字体</label>
+        <p id="game-font-current" class="detail" role="status"></p>
+        <input id="game-font-file" type="file" accept=".ttf,.otf" aria-describedby="game-font-help">
+        <p id="game-font-help" class="detail">支持 TTF 和 OTF，最大 12 MiB。用于解决翻译后缺字，下次启动时生效。</p>
+        <div class="tool-row">
+          <button id="game-font-upload" disabled>上传并使用</button>
+          <button id="game-font-reset" disabled>恢复游戏字体</button>
+        </div>
+        <div id="game-font-family-editor"></div>
+      </div>
+      <details id="game-controls" class="setting-group translation-log">
+        <summary>键盘与手柄映射</summary>
+        <div id="game-controls-editor"></div>
+      </details>
+      <details id="game-touch-layout" class="setting-group translation-log">
+        <summary>触屏布局</summary>
+        <div id="game-touch-layout-editor"></div>
+      </details>
+      <details id="game-cover-settings" class="setting-group translation-log">
+        <summary>游戏封面</summary>
+        <div id="game-cover-editor"></div>
+      </details>
+      <details id="game-metadata-settings" class="setting-group translation-log">
+        <summary>名称、标签与备注</summary>
+        <div id="game-metadata-editor"></div>
+      </details>
+      <p id="game-settings-status" class="dialog-error" role="status" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button id="game-settings-close" autofocus>取消</button>
+      <button id="game-settings-save" class="primary">保存设置</button>
+    </div>
+  </dialog>
+  <dialog id="runtime-tools" aria-labelledby="runtime-tools-title">
+    <header class="tools-header">
+      <div class="tools-bar">
+        <h2 id="runtime-tools-title">游戏工具</h2>
+        <div class="actions"><button id="tools-refresh">刷新</button><button id="tools-close" class="primary">关闭</button></div>
+      </div>
+      <div class="tools-navigation">
+        <nav id="tools-tabs" aria-label="游戏工具分类"></nav>
+        <select id="tools-more" aria-label="更多工具"></select>
+      </div>
+      <div class="tools-toolbar" id="tools-toolbar" hidden>
+        <label class="field-label" id="tools-search-wrap" hidden>
+          <input id="tools-search" aria-label="搜索" placeholder="搜索" type="text" maxlength="100">
+        </label>
+        <div id="tools-actions"></div>
+      </div>
+    </header>
+    <div class="tools-body" id="tools-body">
+      <p id="tools-status" class="dialog-error" role="status" hidden></p>
+      <div id="tools-content"></div>
+    </div>
+  </dialog>
+  <dialog id="game-data-tools" aria-labelledby="game-data-tools-title">
+    <div class="dialog-heading"><h2 id="game-data-tools-title">资料管理</h2></div>
+    <div class="dialog-body" id="game-data-content"></div>
+    <div class="dialog-actions"><button id="game-data-close" class="primary">关闭</button></div>
+  </dialog>
+  <dialog id="backup-library-dialog" aria-labelledby="backup-library-title">
+    <div class="dialog-heading"><h2 id="backup-library-title">存档备份库</h2></div>
+    <div class="dialog-body" id="backup-library-content"></div>
+    <div class="dialog-actions"><button id="backup-library-close" class="primary">关闭</button></div>
+  </dialog>
+  <dialog id="access" aria-labelledby="access-title">
+    <div class="dialog-heading"><h2 id="access-title">访问设置</h2></div>
+    <div class="dialog-body">
+      <div class="setting-group">
+        <label class="switch-row">
+          <span>启用 HTTP 端口监听</span>
+          <input id="listener-enable" type="checkbox" aria-describedby="listener-description">
+        </label>
+        <p id="listener-description" class="detail">飞牛统一网关始终可用。端口监听默认关闭。</p>
+        <div class="fields-row">
+          <label class="field-label">监听地址<input id="listener-address" type="text" spellcheck="false"></label>
+          <label class="field-label">端口<input id="listener-port" type="number" min="1024" max="65535" step="1"></label>
+        </div>
+      </div>
+      <p id="listener-status" class="dialog-error" role="status" hidden></p>
+    </div>
+    <div class="dialog-actions">
+      <button id="settings-close">取消</button>
+      <button id="settings-save" class="primary">保存</button>
+    </div>
+  </dialog>
+  <dialog id="mtool-library-batch" aria-labelledby="mtool-batch-title">
+    <div class="dialog-heading"><h2 id="mtool-batch-title">导入 MTool 游戏库</h2></div>
+    <div id="mtool-batch-content" class="dialog-body"></div>
+    <div class="dialog-actions">
+      <button id="mtool-batch-close">关闭</button>
+      <button id="mtool-batch-export" hidden disabled>导出所选游戏资料</button>
+      <button id="mtool-batch-apply" class="primary" disabled>导入所选游戏</button>
+    </div>
+  </dialog>
+  <script type="module" src="/app/appstore-rpgmaker-player/shell.js"></script>
+</body>
+</html>

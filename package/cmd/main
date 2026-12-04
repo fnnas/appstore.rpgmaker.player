@@ -1,0 +1,101 @@
+#!/bin/bash
+set -euo pipefail
+umask 077
+
+bun=/var/apps/bunjs/target/bin/bun
+app_dir="${TRIM_APPDEST:?}"
+var_dir="${TRIM_PKGVAR:?}"
+socket="$app_dir/app.sock"
+pid_file="$var_dir/player.pid"
+log="$var_dir/player.log"
+
+fail() {
+    printf '%s\n' "$1" >&2
+    if [[ -n "${TRIM_TEMP_LOGFILE:-}" ]]; then printf '%s\n' "$1" >"$TRIM_TEMP_LOGFILE"; fi
+    return 1
+}
+
+process_token() {
+    local info stat_fields
+    [[ "$1" =~ ^[1-9][0-9]*$ ]] || return 1
+    IFS= read -r info <"/proc/$1/stat" 2>/dev/null || return 1
+    read -ra stat_fields <<<"${info##*) }"
+    [[ "${stat_fields[0]:-Z}" != Z && -n "${stat_fields[19]:-}" ]] || return 1
+    printf '%s\n' "${stat_fields[19]}"
+}
+
+running() {
+    [[ -f "$pid_file" && ! -L "$pid_file" ]] || return 1
+    local token boot
+    read -r pid token boot <"$pid_file" || return 1
+    [[ "$token" =~ ^[0-9]+$ && "$boot" == "$(cat /proc/sys/kernel/random/boot_id)" &&
+        "$token" == "$(process_token "$pid")" ]]
+}
+
+clear_socket() {
+    if [[ -L "$socket" || ( -e "$socket" && ! -S "$socket" ) ]]; then
+        fail "The RPG Maker Game Library socket path is occupied."
+        return
+    fi
+    if [[ -S "$socket" ]]; then rm -f -- "$socket"; fi
+}
+
+health() {
+    [[ "$(curl -s --max-time 2 --unix-socket "$socket" -o /dev/null -w '%{http_code}' \
+        http://localhost/app/appstore-rpgmaker-player/health)" == 204 ]]
+}
+
+start() {
+    running && return 0
+    [[ -x "$bun" ]] || fail "Install the bunjs dependency in App Center."
+    "$bun" -e 'process.exit(Bun.semver.satisfies(Bun.version, ">=1.3.9") ? 0 : 1)' ||
+        fail "RPG Maker Game Library requires Bun 1.3.9 or later."
+    [[ -n "${TRIM_API_TOKEN:-}" ]] || fail "The fnOS file API token is missing."
+    clear_socket
+    cd -- "$app_dir"
+    RPG_SOCKET="$socket" nohup "$bun" "$app_dir/server.js" </dev/null >>"$log" 2>&1 9>&- &
+    pid=$!
+    local token
+    token=$(process_token "$pid") || fail "RPG Maker Game Library failed to start. See player.log."
+    printf '%s %s %s\n' "$pid" "$token" "$(cat /proc/sys/kernel/random/boot_id)" >"$pid_file"
+    for _ in {1..20}; do
+        if ! running; then break; fi
+        if health; then return 0; fi
+        sleep 1
+    done
+    stop || true
+    fail "The RPG Maker Game Library gateway did not become ready. See player.log."
+}
+
+stop() {
+    if running; then
+        kill -TERM "$pid" 2>/dev/null || true
+        for _ in {1..12}; do
+            running || break
+            sleep 1
+        done
+        if running; then
+            kill -KILL "$pid" 2>/dev/null || true
+            for _ in {1..3}; do
+                running || break
+                sleep 1
+            done
+            if running; then fail "Unable to stop RPG Maker Game Library."; fi
+        fi
+    fi
+    rm -f -- "$pid_file"
+    clear_socket
+}
+
+case "${1:-}" in
+    start|stop)
+        mkdir -p -- "$var_dir"
+        exec 9>"$var_dir/player.lock"
+        flock -x 9
+        "$1"
+        ;;
+    status)
+        running && health || exit 3
+        ;;
+    *) fail "Usage: $0 {start|stop|status}" ;;
+esac
