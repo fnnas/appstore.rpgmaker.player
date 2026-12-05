@@ -47,6 +47,10 @@ const TYPE = {
   tsv: "text/tab-separated-values; charset=utf-8"
 };
 const EXTRA_ASSETS = new Set(["png_", "ogg_", "m4a_", "rpgmvp", "rpgmvo", "rpgmvm", "efkefc", "efk", "bin", "txt", "mjs", "opus", "flac"]);
+const fileReadReasons = new Map([
+  ["EACCES", "permission-denied"], ["EPERM", "permission-denied"], ["ENOENT", "file-not-found"],
+  ["ENOTDIR", "not-a-directory"], ["ELOOP", "symbolic-link"]
+]);
 const idPattern = /^[a-f0-9]{32}$/;
 const security = {
   "Cache-Control": "no-store",
@@ -121,16 +125,26 @@ function gameBase(game) {
 }
 
 export function createHandler({
-  api, games, state, publicDir = PUBLIC, access = () => null, gateway = true, store = createStore(state), translator = null
+  api, games, state, publicDir = PUBLIC, access = () => null, gateway = true, store = createStore(state), translator = null,
+  logReadFailure = record => console.warn(JSON.stringify(record))
 }) {
   const runner = path.join(publicDir, "runner.js");
   const runtimeTools = path.join(publicDir, "runtime-tools.js");
   const regexEngine = new URL("./index.umd.js", import.meta.resolve("re2js"));
-  async function scoped(uid, game) {
-    const scope = userScope(api, uid, games, state);
-    await scope.requireRead(game.root);
-    await scope.requireRead(game.entry);
-    return scope;
+  function reportReadFailure({ uid, game, action, requestedFile, prefetch }, file, error) {
+    const { failedPath, stage = "filesystem", reason, method, apiRequestId, upstreamStatus, upstreamCode,
+      systemCode, size, limit } = error.details || {};
+    let failedTarget;
+    if (failedPath === game.root) failedTarget = "game-directory";
+    else if (failedPath === game.entry) failedTarget = "game-entry";
+    else if (failedPath) failedTarget = "file";
+    logReadFailure({
+      event: "file-read-failed", timestamp: new Date().toISOString(), uid, gameId: game.id, action,
+      requestedFile: requestedFile?.slice(0, 2048), path: file, prefetch,
+      stage, reason: reason ?? fileReadReasons.get(error.code) ?? "read-error",
+      code: error.code || error.name, syscall: error.syscall, failedTarget, failedPath,
+      method, apiRequestId, upstreamStatus, upstreamCode, systemCode, size, limit
+    });
   }
   async function extractGameCovers(uid, game, scope) {
     for await (const { number, image } of gameTitleImages(game, scope)) {
@@ -331,7 +345,46 @@ export function createHandler({
       await store.remove(uid, id);
       return json({});
     }
-    const scope = await scoped(uid, game);
+    const readContext = { uid, game, action };
+    const recordFailure = (file, error) => reportReadFailure(readContext, file, error);
+    const scope = userScope(api, uid, games, state, recordFailure);
+    if (action === "asset" && method === "GET") {
+      readContext.requestedFile = url.searchParams.get("file");
+      const prefetch = url.searchParams.get("prefetch") === "map";
+      if (prefetch) readContext.prefetch = true;
+      const denyAsset = (reason, status = 400) => {
+        const error = new AppError("asset-path", status, { stage: "asset-policy", reason });
+        recordFailure(undefined, error);
+        throw error;
+      };
+      let name;
+      try { name = relativeAsset(readContext.requestedFile); }
+      catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        denyAsset("invalid-relative-path");
+      }
+      const file = path.join(gameBase(game), name);
+      const ext = path.extname(file).slice(1).toLowerCase();
+      const htmlEntry = file === game.entry;
+      if (prefetch && (htmlEntry || !/(?:^|\/)data\/Map\d{3,6}\.json$/i.test(name))) denyAsset("not-a-map-for-prefetch");
+      if (!htmlEntry) {
+        if (!inside(game.root, file)) denyAsset("outside-game-directory", 403);
+        if (name.split("/").some(part => /^(save|node_modules|package\.json)$/i.test(part))) denyAsset("reserved-path", 403);
+        const permittedType = (Object.hasOwn(TYPE, ext) && ext !== "html" && ext !== "htm") || EXTRA_ASSETS.has(ext);
+        if (game.resourceWhitelist !== false && !permittedType) denyAsset("file-type-not-allowed", 403);
+      }
+      const required = [game.root, game.entry];
+      const bytes = htmlEntry
+        ? await scope.read(file, 1024 * 1024, required)
+        : await scope.readAsset(game.root, file, (prefetch ? 6 : 128) * 1024 * 1024, required);
+      return attachResponse(bytes, TYPE[ext] || "application/octet-stream");
+    }
+    try {
+      await scope.requireRead(game.root, game.entry);
+    } catch (error) {
+      recordFailure(error.details?.failedPath || game.entry, error);
+      throw error;
+    }
     if (action === "save-inspector" && method === "GET") {
       const backup = url.searchParams.get("backup");
       const { slots } = backup === null ? await store.read(uid, game) : (await store.downloadBackup(uid, game, backup)).snapshot;
@@ -637,25 +690,6 @@ export function createHandler({
     if (action === "translation-terms" && method === "POST") {
       const { terms, sourceId, sourceRevision, expected } = await payload(request);
       return json({ terms: await store.setTranslationTerms(uid, game, terms, sourceId, sourceRevision, expected) });
-    }
-    if (action === "asset" && method === "GET") {
-      const name = relativeAsset(url.searchParams.get("file"));
-      const file = path.join(gameBase(game), name);
-      const ext = path.extname(file).slice(1).toLowerCase();
-      const htmlEntry = file === game.entry;
-      const prefetch = url.searchParams.get("prefetch") === "map";
-      if (prefetch && (htmlEntry || !/(?:^|\/)data\/Map\d{3,6}\.json$/i.test(name))) throw new AppError("asset-path");
-      if (!htmlEntry) {
-        if (!inside(game.root, file) || name.split("/").some(part => /^(save|node_modules|package\.json)$/i.test(part))) {
-          throw new AppError("asset-path", 403);
-        }
-        const permittedType = (Object.hasOwn(TYPE, ext) && ext !== "html" && ext !== "htm") || EXTRA_ASSETS.has(ext);
-        if (game.resourceWhitelist !== false && !permittedType) throw new AppError("asset-path", 403);
-      }
-      const bytes = htmlEntry
-        ? await scope.read(file, 1024 * 1024)
-        : await scope.readAsset(game.root, file, (prefetch ? 6 : 128) * 1024 * 1024);
-      return attachResponse(bytes, TYPE[ext] || "application/octet-stream");
     }
     if (method !== "POST") throw new AppError("route", 404);
     const body = await payload(request);

@@ -18,6 +18,9 @@ let state;
 let userGrants;
 let denied;
 let checkedPaths;
+let aclBatches;
+let omittedAclPaths;
+let readFailures;
 let request;
 
 beforeEach(async () => {
@@ -28,14 +31,18 @@ beforeEach(async () => {
   userGrants = {};
   denied = new Set();
   checkedPaths = new Set();
+  aclBatches = [];
+  omittedAclPaths = new Set();
+  readFailures = [];
   const api = async (method, { uid, path: paths }) => {
     if (method === "getUserAccessibleFolders") return { paths: userGrants[uid] || [] };
-    return paths.map(file => {
+    aclBatches.push(paths);
+    return paths.flatMap(file => {
       checkedPaths.add(file);
-      return { path: file, readable: !denied.has(file) };
+      return omittedAclPaths.has(file) ? [] : [{ path: file, readable: !denied.has(file) }];
     });
   };
-  const handle = createHandler({ api, games, state });
+  const handle = createHandler({ api, games, state, logReadFailure: record => readFailures.push(record) });
   request = (route, body, uid = 1000, extra = {}) => handle(new Request(`http://localhost${PREFIX}/api/${route}`, {
     method: body === undefined ? "GET" : "POST",
     headers: { "x-trim-userid": String(uid), "content-type": "application/json", ...extra },
@@ -545,6 +552,58 @@ test("resolves Windows-style asset casing while checking the actual filename's A
   expect(await (await request(route)).text()).toBe("window");
   denied.add(file);
   expect((await request(route)).status).toBe(403);
+});
+
+test("batches ACL checks for exact assets and rechecks each required path on every request", async () => {
+  const base = path.join(root, "external");
+  const entry = await sample(base, "MZ");
+  const asset = await put(base, "data/Map001.json", '{"width":5}');
+  userGrants[1000] = [base];
+  const { game } = await (await request("add", { path: base })).json();
+  const route = `game/${game.id}/asset?file=data/Map001.json`;
+  const expected = [base, entry, asset];
+  aclBatches.length = 0;
+  expect(await (await request(route)).text()).toBe('{"width":5}');
+  expect(aclBatches).toEqual([expected]);
+  expect(readFailures).toEqual([]);
+  for (const file of expected) {
+    aclBatches.length = 0;
+    denied.add(file);
+    expect((await request(route)).status).toBe(403);
+    expect(aclBatches).toEqual([expected]);
+    expect(readFailures.at(-1)).toMatchObject({ event: "file-read-failed", uid: 1000, gameId: game.id,
+      requestedFile: "data/Map001.json", path: asset, stage: "acl", reason: "read-denied", failedPath: file,
+      failedTarget: ["game-directory", "game-entry", "file"][expected.indexOf(file)] });
+    denied.clear();
+  }
+  omittedAclPaths.add(asset);
+  const failure = await request(route);
+  expect(failure.status).toBe(403);
+  expect(await failure.json()).toEqual({ error: "authorization" });
+  expect(readFailures.at(-1)).toMatchObject({ stage: "acl", reason: "missing-acl-entry", failedPath: asset });
+  omittedAclPaths.clear();
+  aclBatches.length = 0;
+  userGrants[1000] = [];
+  expect((await request(route)).status).toBe(403);
+  expect(aclBatches).toEqual([]);
+  expect(readFailures.at(-1)).toMatchObject({ stage: "grant", reason: "directory-not-granted", failedPath: base });
+  expect(readFailures).toHaveLength(5);
+});
+
+test("logs missing resources and whitelist rejections without exposing server paths in the response", async () => {
+  const base = path.join(games, "MV");
+  await sample(base, "MV");
+  const { game } = await (await request("add", { path: base })).json();
+  const asset = file => request(`game/${game.id}/asset?file=${encodeURIComponent(file)}`);
+  const missing = await asset("data/Map001.json");
+  expect(missing.status).toBe(404);
+  expect(await missing.json()).toEqual({ error: "missing" });
+  expect(readFailures.at(-1)).toMatchObject({ stage: "filesystem", reason: "file-not-found",
+    failedPath: path.join(base, "data/Map001.json") });
+  expect((await asset("data/custom.ext")).status).toBe(403);
+  expect(readFailures.at(-1)).toMatchObject({ stage: "asset-policy", reason: "file-type-not-allowed",
+    requestedFile: "data/custom.ext" });
+  expect(readFailures).toHaveLength(2);
 });
 
 test("bounds prefetch reads to authorized map assets while leaving gameplay reads available", async () => {

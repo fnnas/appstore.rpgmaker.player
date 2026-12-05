@@ -11,9 +11,12 @@ export function gatewayUser(headers) {
 
 export function platformFileApi(token, socket = "/var/run/trim_open_gateway_apiscope.socket") {
   return async (method, data) => {
+    const apiRequestId = crypto.randomUUID();
+    const fail = (reason, fields) =>
+      new AppError("platform-files", 503, { stage: "file-api", reason, method, apiRequestId, ...fields });
     try {
-      if (!token) throw new Error("missing token");
-      const body = JSON.stringify({ req: `trim.file.${method}`, reqId: crypto.randomUUID(), appName: "appstore.rpgmaker.player", data });
+      if (!token) throw fail("missing-token");
+      const body = JSON.stringify({ req: `trim.file.${method}`, reqId: apiRequestId, appName: "appstore.rpgmaker.player", data });
       return await new Promise((resolve, reject) => {
         const call = request({
           socketPath: socket, path: "/api/v1/trimapp", method: "POST", signal: AbortSignal.timeout(8000),
@@ -23,17 +26,19 @@ export function platformFileApi(token, socket = "/var/run/trim_open_gateway_apis
           try {
             if (response.statusCode < 200 || response.statusCode >= 300) {
               response.destroy();
-              throw new Error("api response");
+              throw fail("http-status", { upstreamStatus: response.statusCode });
             }
             const chunks = [];
             let size = 0;
             for await (const chunk of response) {
               size += chunk.byteLength;
-              if (size > 8 * 1024 * 1024) throw new Error("api response size");
+              if (size > 8 * 1024 * 1024) throw fail("response-too-large");
               chunks.push(chunk);
             }
             const payload = JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
-            if (payload.code !== 0) throw new Error("api response");
+            if (payload?.code !== 0) throw fail("api-rejected", {
+              ...(typeof payload?.code === "number" ? { upstreamCode: payload.code } : {})
+            });
             resolve(payload.data);
           } catch (error) {
             reject(error);
@@ -42,13 +47,16 @@ export function platformFileApi(token, socket = "/var/run/trim_open_gateway_apis
         call.on("error", reject);
         call.end(body);
       });
-    } catch {
-      throw new AppError("platform-files", 503);
+    } catch (error) {
+      if (error instanceof AppError) throw error;
+      if (error.name === "AbortError") throw fail("timeout", { systemCode: error.code });
+      if (error instanceof SyntaxError) throw fail("invalid-json");
+      throw fail("connection-error", { systemCode: error.code });
     }
   };
 }
 
-export function userScope(api, uid, games, state) {
+export function userScope(api, uid, games, state, reportReadFailure) {
   // Each HTTP operation gets fresh permissions. Requests within one operation share
   // a lookup, but do not bypass ACL checks on individual resources or saves.
   let grants;
@@ -57,7 +65,9 @@ export function userScope(api, uid, games, state) {
   async function load() {
     if (!grants) {
       const result = await api("getUserAccessibleFolders", { uid });
-      if (!Array.isArray(result?.paths)) throw new AppError("platform-files", 503);
+      if (!Array.isArray(result?.paths)) {
+        throw new AppError("platform-files", 503, { stage: "file-api", reason: "invalid-grant-response", method: "getUserAccessibleFolders" });
+      }
       grants = [games];
       for (const raw of result.paths) {
         try { grants.push(absolute(raw)); } catch { /* ignore unusable grants */ }
@@ -65,18 +75,42 @@ export function userScope(api, uid, games, state) {
     }
   }
   const contains = file => allowedSource(file) && grants.some(root => inside(root, file));
+  function requireGrant(files) {
+    const file = files.find(candidate => !contains(candidate));
+    if (file !== undefined) throw new AppError("authorization", 403, {
+      stage: "grant", reason: allowedSource(file) ? "directory-not-granted" : "private-data-directory", failedPath: file
+    });
+  }
+  async function checkPaths(files) {
+    const unchecked = [...new Set(files.filter(file => !permitted.has(file)))];
+    if (!unchecked.length) return;
+    const rows = await api("checkUserACL", { uid, path: unchecked });
+    if (!Array.isArray(rows)) {
+      throw new AppError("platform-files", 503, { stage: "file-api", reason: "invalid-acl-response", method: "checkUserACL" });
+    }
+    const result = new Map();
+    for (const row of rows) {
+      if (typeof row?.path !== "string" || result.get(row.path) === true) continue;
+      if (row.readable === true) result.set(row.path, true);
+      else if (row.readable === false) result.set(row.path, "read-denied");
+      else if (!result.has(row.path)) result.set(row.path, "invalid-acl-entry");
+    }
+    for (const file of unchecked) permitted.set(file, result.get(file) ?? "missing-acl-entry");
+  }
   async function readable(file) {
     await load();
     if (!contains(file)) return false;
-    if (!permitted.has(file)) {
-      const rows = await api("checkUserACL", { uid, path: [file] });
-      if (!Array.isArray(rows)) throw new AppError("platform-files", 503);
-      permitted.set(file, rows.some(row => row?.path === file && row.readable === true));
-    }
-    return permitted.get(file);
+    await checkPaths([file]);
+    return permitted.get(file) === true;
   }
-  async function requireRead(file) {
-    if (!await readable(file)) throw new AppError("authorization", 403);
+  async function requireRead(...files) {
+    await load();
+    requireGrant(files);
+    await checkPaths(files);
+    const file = files.find(candidate => permitted.get(candidate) !== true);
+    if (file !== undefined) throw new AppError("authorization", 403, {
+      stage: "acl", reason: permitted.get(file), failedPath: file
+    });
   }
   async function type(file) {
     // ACL APIs can reject paths that do not exist. Only stat candidates inside grants.
@@ -84,6 +118,40 @@ export function userScope(api, uid, games, state) {
     if (!contains(file)) return null;
     const result = await kind(file);
     return result && await readable(file) ? result : null;
+  }
+  async function read(file, limit, required = []) {
+    await requireRead(...required, file);
+    return onFile(file, () => readFile(file, limit));
+  }
+  async function readAsset(root, file, limit, required) {
+    await load();
+    requireGrant([...required, file]);
+    if (await onFile(file, () => kind(file, true)) === "file") return read(file, limit, required);
+    if (required.length) await requireRead(...required);
+    let actual = root;
+    for (const segment of path.relative(root, file).split(path.sep)) {
+      const exact = path.join(actual, segment);
+      if (await onFile(exact, () => kind(exact, true))) {
+        actual = exact;
+        continue;
+      }
+      await requireRead(actual);
+      const entries = await onFile(actual, () => readDirectory(actual));
+      const matches = entries.filter(entry => entry.name.toLowerCase() === segment.toLowerCase());
+      if (matches.length !== 1) throw new AppError("missing", 404, {
+        stage: "filesystem", reason: matches.length ? "ambiguous-file-name" : "file-not-found", failedPath: exact
+      });
+      actual = path.join(actual, matches[0].name);
+    }
+    return read(actual, limit);
+  }
+  async function report(file, task) {
+    try {
+      return await task();
+    } catch (error) {
+      reportReadFailure?.(file, error);
+      throw error;
+    }
   }
   return {
     load, contains, requireRead, type,
@@ -99,26 +167,22 @@ export function userScope(api, uid, games, state) {
         throw error;
       }
     },
-    async read(file, limit) {
-      await requireRead(file);
-      return readFile(file, limit);
+    read(file, limit, required) {
+      return report(file, () => read(file, limit, required));
     },
-    async readAsset(root, file, limit) {
-      if (await kind(file) === "file") return this.read(file, limit);
-      let actual = root;
-      for (const segment of path.relative(root, file).split(path.sep)) {
-        const exact = path.join(actual, segment);
-        if (await kind(exact)) {
-          actual = exact;
-          continue;
-        }
-        const matches = (await this.list(actual)).filter(entry => entry.name.toLowerCase() === segment.toLowerCase());
-        if (matches.length !== 1) throw new AppError("missing", 404);
-        actual = path.join(actual, matches[0].name);
-      }
-      return this.read(actual, limit);
+    readAsset(root, file, limit, required = []) {
+      return report(file, () => readAsset(root, file, limit, required));
     }
   };
+}
+
+async function onFile(file, task) {
+  try {
+    return await task();
+  } catch (error) {
+    error.details = { stage: "filesystem", failedPath: file, ...error.details };
+    throw error;
+  }
 }
 
 export function shareLocation(name, paths = process.env.TRIM_DATA_SHARE_PATHS || "", appDir = "/var/apps/appstore.rpgmaker.player") {
