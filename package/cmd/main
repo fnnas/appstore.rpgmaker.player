@@ -45,15 +45,63 @@ health() {
         http://localhost/app/appstore-rpgmaker-player/health)" == 204 ]]
 }
 
+probe_runtime() {
+    local candidate="$1" kind="$2" output code label
+    shift 2
+    if [[ ! -e "$candidate" ]]; then
+        probe_failure="Executable not found at $candidate."
+        return 1
+    fi
+    if [[ ! -x "$candidate" ]]; then
+        probe_failure="Executable at $candidate has no execute permission."
+        return 1
+    fi
+    code=0
+    output=$( (ulimit -c 0; exec timeout --kill-after=1s 6s "$candidate" "$@" "$app_dir/runtime-probe.js" "$kind") 2>&1 ) || code=$?
+    if (( code == 0 )) && [[ $'\n'"$output"$'\n' == *$'\nRPG_RUNTIME_PROBE_OK\n'* ]]; then
+        runtime=("$candidate" "$@")
+        if [[ "$kind" == bun ]]; then label=Bun; else label="Node.js $kind"; fi
+        printf 'Selected %s (%s)\n%s\n' "$label" "$candidate" "$output" >>"$log"
+        return 0
+    fi
+    case "$code" in
+        0) probe_failure="Startup probe exited without reporting success." ;;
+        132) probe_failure="Received SIGILL (illegal CPU instruction). Check CPU instruction support." ;;
+        139) probe_failure="Received SIGSEGV during the startup probe." ;;
+        124) probe_failure="Startup probe timed out." ;;
+        137) probe_failure="Startup probe was killed (SIGKILL)." ;;
+        *) probe_failure="Startup probe exited with status $code." ;;
+    esac
+    if [[ -n "$output" ]]; then probe_failure="$probe_failure ${output:0:384}"; fi
+    printf '%s probe output (exit %s):\n%s\n' "$candidate" "$code" "$output" >>"$log"
+    return 1
+}
+
+select_runtime() {
+    local major candidate probe_failure bun_failure
+    local -a flags
+    if probe_runtime "$bun" bun; then return 0; fi
+    bun_failure="Bun startup probe failed. $probe_failure"
+    printf '%s\n' "$bun_failure" >>"$log"
+    for major in 22 24 26; do
+        candidate="/vol1/@appcenter/nodejs_v${major}/bin/node"
+        flags=()
+        if [[ "$major" == 22 ]]; then flags=(--experimental-sqlite); fi
+        if probe_runtime "$candidate" "$major" "${flags[@]}"; then return 0; fi
+        printf 'Node.js %s cannot start. %s\n' "$major" "$probe_failure" >>"$log"
+    done
+    fail "$bun_failure
+Install or update Node.js 22 (22.5 or later), 24, or 26 in App Center, then start the application again. See player.log for the Node.js probe results."
+}
+
 start() {
     running && return 0
-    [[ -x "$bun" ]] || fail "Install the bunjs dependency in App Center."
-    "$bun" -e 'process.exit(Bun.semver.satisfies(Bun.version, ">=1.3.9") ? 0 : 1)' ||
-        fail "RPG Maker Game Library requires Bun 1.3.9 or later."
     [[ -n "${TRIM_API_TOKEN:-}" ]] || fail "The system file API token is missing."
+    local -a runtime
+    select_runtime || return 1
     clear_socket
     cd -- "$app_dir"
-    RPG_SOCKET="$socket" nohup "$bun" "$app_dir/server.js" </dev/null >>"$log" 2>&1 9>&- &
+    RPG_SOCKET="$socket" nohup "${runtime[@]}" "$app_dir/main.js" </dev/null >>"$log" 2>&1 9>&- &
     pid=$!
     local token
     token=$(process_token "$pid") || fail "RPG Maker Game Library failed to start. See player.log."

@@ -4,7 +4,7 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| `app/` | Bun 服务、游戏识别、授权、存档和翻译 |
+| `app/` | 应用服务、游戏识别、授权、存档和翻译 |
 | `app/public/` | 游戏库、游戏工具和隔离运行器 |
 | `app/ui/config` | 系统桌面入口和文件打开方式 |
 | `package/` | FPK 清单、生命周期脚本、图标和应用中心文案 |
@@ -14,9 +14,15 @@
 ## 构建与代码风格
 
 - 使用 `bun install --frozen-lockfile` 安装依赖。通过 `bun test` 运行回归测试，通过 `python scripts/build.py` 生成 FPK。 [构建与测试](docs/development.md)
-- NAS 使用 `bunjs` 提供的 `/var/apps/bunjs/target/bin/bun`，最低 Bun 版本为 1.3.9。`package/cmd/main` 设置 `RPG_SOCKET`，应用通过 `TRIM_API_TOKEN` 访问文件服务。
 - 包名固定为 `appstore.rpgmaker.player`。发布时更新 `package/manifest` 的版本，核对 FPK 名称和清单。修改工作流后运行 `actionlint .github/workflows/main.yml`。
 - 使用 LF 换行。JavaScript、JSON 和 HTML 使用两空格缩进，Python 和 Shell 使用四空格。JavaScript 沿用双引号、分号和 `camelCase`，Python 使用 `snake_case`。
+
+## 运行时兼容性
+
+- 服务端需兼容 Bun 1.3.9 及以上、Node.js 22（最低 22.5）、Node.js 24 和 Node.js 26。共享代码使用这些运行时都支持的 Node.js 标准库与 Web API。运行时专用接口放在对应的适配模块中，先识别运行时，再加载专用模块。
+- Unix Socket 网关、可选 HTTP 端口、系统文件授权、SQLite 翻译缓存和存档 ZIP 在各运行时保持相同的接口与数据格式。同一安装切换运行时后应能继续读取原有数据。
+- 安装包只声明 `bunjs` 作为运行时依赖。`package/cmd/main` 用 `/var/apps/bunjs/target/bin/bun` 执行一段独立的 JavaScript，检查退出状态和成功标记。探测失败时依次尝试 `/vol1/@appcenter/` 下已安装的 `nodejs_v22`、`nodejs_v24`、`nodejs_v26`。全部失败时，启动提示先给出 Bun 的失败原因和原始诊断，再引导安装可用的 Node.js。
+- 修改启动脚本、运行时适配或相关服务端功能后，在 Linux 用四种运行时运行 `test/runtime-smoke.js`。涉及浏览器流程时，用 `RPG_SERVER_RUNTIME` 选择服务端运行时并运行浏览器回归。 [构建与测试](docs/development.md)
 
 ## 系统入口与游戏数据
 

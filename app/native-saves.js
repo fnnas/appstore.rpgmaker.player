@@ -1,5 +1,5 @@
 import path from "node:path";
-import { deflateRawSync, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
+import { crc32, deflateRawSync, deflateSync, inflateRawSync, inflateSync } from "node:zlib";
 import LZString from "lz-string";
 import { AppError } from "./files.js";
 import { readMvSaveText } from "./mv-save.js";
@@ -31,7 +31,7 @@ export function saveArchive(entries, compress = false) {
     const name = Buffer.from(file);
     const output = compress ? deflateRawSync(bytes) : bytes;
     const method = compress ? 8 : 0;
-    const checksum = Bun.hash.crc32(bytes);
+    const checksum = crc32(bytes);
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
@@ -104,7 +104,7 @@ function zipFile(zip, entry) {
   let bytes;
   try { bytes = method === 0 ? source : inflateRawSync(source, { maxOutputLength: size }); }
   catch { throw new AppError("native-save-zip"); }
-  if (bytes.length !== size || Bun.hash.crc32(bytes) !== checksum) throw new AppError("native-save-zip");
+  if (bytes.length !== size || crc32(bytes) !== checksum) throw new AppError("native-save-zip");
   return bytes;
 }
 

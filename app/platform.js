@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { request } from "node:http";
 import path from "node:path";
 import { absolute, AppError, inside, kind, readDirectory, readFile } from "./files.js";
 
@@ -12,16 +13,35 @@ export function platformFileApi(token, socket = "/var/run/trim_open_gateway_apis
   return async (method, data) => {
     try {
       if (!token) throw new Error("missing token");
-      const response = await fetch("http://localhost/api/v1/trimapp", {
-        unix: socket,
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-        body: JSON.stringify({ req: `trim.file.${method}`, reqId: crypto.randomUUID(), appName: "appstore.rpgmaker.player", data }),
-        signal: AbortSignal.timeout(8000)
+      const body = JSON.stringify({ req: `trim.file.${method}`, reqId: crypto.randomUUID(), appName: "appstore.rpgmaker.player", data });
+      return await new Promise((resolve, reject) => {
+        const call = request({
+          socketPath: socket, path: "/api/v1/trimapp", method: "POST", signal: AbortSignal.timeout(8000),
+          headers: { host: "localhost", authorization: `Bearer ${token}`, "content-type": "application/json",
+            "content-length": Buffer.byteLength(body) }
+        }, async response => {
+          try {
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              response.destroy();
+              throw new Error("api response");
+            }
+            const chunks = [];
+            let size = 0;
+            for await (const chunk of response) {
+              size += chunk.byteLength;
+              if (size > 8 * 1024 * 1024) throw new Error("api response size");
+              chunks.push(chunk);
+            }
+            const payload = JSON.parse(Buffer.concat(chunks, size).toString("utf8"));
+            if (payload.code !== 0) throw new Error("api response");
+            resolve(payload.data);
+          } catch (error) {
+            reject(error);
+          }
+        });
+        call.on("error", reject);
+        call.end(body);
       });
-      const payload = await response.json();
-      if (!response.ok || payload.code !== 0) throw new Error("api response");
-      return payload.data;
     } catch {
       throw new AppError("platform-files", 503);
     }

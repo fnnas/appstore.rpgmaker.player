@@ -11,7 +11,7 @@
     "test:browser": "node test/browser-smoke.js",
     "test:fpk": "python test/fpk-smoke.py",
     "test:nas": "node test/fnos-smoke.js",
-    "start": "bun app/server.js"
+    "start": "bun app/main.js"
   },
   "devDependencies": {
     "playwright-core": "1.65.2"

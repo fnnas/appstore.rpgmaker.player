@@ -1,4 +1,3 @@
-import { Database } from "bun:sqlite";
 import { stat } from "node:fs/promises";
 import { AppError } from "./files.js";
 import { supportsTranslationLanguage } from "./public/translation-languages.js";
@@ -6,6 +5,20 @@ import { supportsTranslationLanguage } from "./public/translation-languages.js";
 const providers = new Set(["device", "service"]);
 const isText = value => typeof value === "string" && value.length > 0 && value.length <= 4096;
 const emptyGeneration = "0";
+const isBun = Boolean(process.versions.bun);
+const Database = isBun ? (await import("bun:sqlite")).Database : (await import("node:sqlite")).DatabaseSync;
+
+function transaction(db, work) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    try { db.exec("ROLLBACK"); } catch { /* SQLite can already have rolled back the transaction. */ }
+    throw error;
+  }
+}
 
 export function translationProfile({ provider, source, target, autoCache } = {}) {
   if (!providers.has(provider) || !supportsTranslationLanguage(source, provider === "service") ||
@@ -41,40 +54,42 @@ export async function useTranslationCache(file, request) {
     return { generation: emptyGeneration, count: 0, translations: texts.map(() => null) };
   }
   // Reuse free pages after clearing a profile. Limit the database to 32 MiB.
-  const db = new Database(file, { create: true, strict: true });
+  const db = isBun ? new Database(file, { create: true, strict: true }) : new Database(file);
+  const statement = sql => isBun ? db.query(sql) : db.prepare(sql);
   try {
-    db.run("PRAGMA page_size = 4096");
-    db.run("PRAGMA max_page_count = 8192");
-    db.run(`CREATE TABLE IF NOT EXISTS profiles (
+    db.exec("PRAGMA page_size = 4096");
+    db.exec("PRAGMA max_page_count = 8192");
+    db.exec(`CREATE TABLE IF NOT EXISTS profiles (
       profile TEXT PRIMARY KEY, generation TEXT NOT NULL
     ) WITHOUT ROWID`);
-    db.run(`CREATE TABLE IF NOT EXISTS translations (
+    db.exec(`CREATE TABLE IF NOT EXISTS translations (
       profile TEXT NOT NULL, original TEXT NOT NULL, translated TEXT NOT NULL,
       PRIMARY KEY (profile, original)
     ) WITHOUT ROWID`);
-    const generationQuery = db.query("SELECT generation FROM profiles WHERE profile = ?");
+    const generationQuery = statement("SELECT generation FROM profiles WHERE profile = ?");
     const currentGeneration = () => generationQuery.get(profile)?.generation ?? emptyGeneration;
     if (action === "lookup") {
-      const lookup = db.query("SELECT translated FROM translations WHERE profile = ? AND original = ?");
-      const { count } = db.query("SELECT count(*) AS count FROM translations WHERE profile = ?").get(profile);
+      const lookup = statement("SELECT translated FROM translations WHERE profile = ? AND original = ?");
+      const { count } = statement("SELECT count(*) AS count FROM translations WHERE profile = ?").get(profile);
       return { generation: currentGeneration(), count, translations: texts.map(text => lookup.get(profile, text)?.translated ?? null) };
     }
     if (action === "clear") {
       const next = crypto.randomUUID();
-      return db.transaction(() => {
-        db.run("DELETE FROM translations WHERE profile = ?", [profile]);
-        db.run("INSERT OR REPLACE INTO profiles VALUES (?, ?)", [profile, next]);
+      return transaction(db, () => {
+        statement("DELETE FROM translations WHERE profile = ?").run(profile);
+        statement("INSERT OR REPLACE INTO profiles VALUES (?, ?)").run(profile, next);
         return { generation: next, count: 0 };
-      })();
+      });
     }
-    return db.transaction(() => {
+    return transaction(db, () => {
       if (generation !== currentGeneration()) throw new AppError("translation-cache-changed", 409);
-      const insert = db.query("INSERT OR IGNORE INTO translations VALUES (?, ?, ?)");
+      const insert = statement("INSERT OR IGNORE INTO translations VALUES (?, ?, ?)");
       for (const [original, translated] of entries) insert.run(profile, original, translated);
       return { stored: true };
-    })();
+    });
   } catch (error) {
-    if (error.code === "SQLITE_FULL") throw new AppError("translation-cache-full", 413);
+    // Node exposes SQLite's numeric SQLITE_FULL status as errcode.
+    if (error.code === "SQLITE_FULL" || error.errcode === 13) throw new AppError("translation-cache-full", 413);
     throw error;
   } finally {
     db.close();

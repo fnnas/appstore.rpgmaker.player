@@ -1,5 +1,5 @@
 import path from "node:path";
-import { chmod, lstat, mkdir, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { RE2JS } from "re2js";
@@ -8,18 +8,16 @@ import { chosenGameCover, coverType, gameTitleImages } from "./cover.js";
 import { createLockVariableTools, lockPresetFits } from "./public/game-locks.js";
 import { libraryHistory } from "./library-history.js";
 import { listMToolSaves, readMToolSave } from "./mtool-saves.js";
-import { platformFileApi, gatewayUser, shareLocation, userScope } from "./platform.js";
+import { gatewayUser, userScope } from "./platform.js";
 import { createGalleryControls } from "./gallery.js";
 import { createGameDataSearch } from "./game-data-search.js";
 import { createGamepadMapping } from "./public/gamepad-mapping.js";
 import { extractGameText } from "./game-text.js";
 import { searchMapEvents } from "./game-map-events.js";
-import { createListener } from "./listener.js";
 import { createPlayPresetValidator } from "./play-preset.js";
 import { recognize } from "./recognize.js";
-import { createStore, findNativeSaves, MAX_SAVE, MAX_SLOT, readJson } from "./state.js";
+import { createStore, findNativeSaves, MAX_SAVE, MAX_SLOT } from "./state.js";
 import { isSaveSlot, maxProgressSlot } from "./save-slots.js";
-import { createTranslator } from "./translator.js";
 import { translationCacheRequest } from "./translation-cache.js";
 import { extractGameTerms } from "./translation-terms.js";
 import { createDialogueTextTools } from "./public/dialogue-text.js";
@@ -125,9 +123,9 @@ function gameBase(game) {
 export function createHandler({
   api, games, state, publicDir = PUBLIC, access = () => null, gateway = true, store = createStore(state), translator = null
 }) {
-  const runner = Bun.file(path.join(publicDir, "runner.js"));
-  const runtimeTools = Bun.file(path.join(publicDir, "runtime-tools.js"));
-  const regexEngine = Bun.file(new URL("./index.umd.js", import.meta.resolve("re2js")));
+  const runner = path.join(publicDir, "runner.js");
+  const runtimeTools = path.join(publicDir, "runtime-tools.js");
+  const regexEngine = new URL("./index.umd.js", import.meta.resolve("re2js"));
   async function scoped(uid, game) {
     const scope = userScope(api, uid, games, state);
     await scope.requireRead(game.root);
@@ -203,7 +201,7 @@ export function createHandler({
         "img-src blob: data:", "font-src blob: data:", "frame-src 'none'", "frame-ancestors 'self'",
         "worker-src blob:", "object-src 'none'", "form-action 'none'", "base-uri 'none'"
       ].join("; ");
-      const body = `${await regexEngine.text()}\n(() => {\n${formatMessage.toString()}\n${createDialogueTextTools.toString()}\n${createPluginDialogueTools.toString()}\n${createMapImageTools.toString()}\n${createMapCache.toString()}\n${createMapRoutePlanner.toString()}\n${createGalleryControls.toString()}\n${createGameDataSearch.toString()}\n${createGamepadMapping.toString()}\n${createLockVariableTools.toString()}\n${lockPresetFits.toString()}\n${createPlayPresetValidator.toString()}\n${createTranslationRules.toString()}\n${createTranslationCorrections.toString()}\n${await runtimeTools.text()}\n${await runner.text()}\n})();`
+      const body = `${await readFile(regexEngine, "utf8")}\n(() => {\n${formatMessage.toString()}\n${createDialogueTextTools.toString()}\n${createPluginDialogueTools.toString()}\n${createMapImageTools.toString()}\n${createMapCache.toString()}\n${createMapRoutePlanner.toString()}\n${createGalleryControls.toString()}\n${createGameDataSearch.toString()}\n${createGamepadMapping.toString()}\n${createLockVariableTools.toString()}\n${lockPresetFits.toString()}\n${createPlayPresetValidator.toString()}\n${createTranslationRules.toString()}\n${createTranslationCorrections.toString()}\n${await readFile(runtimeTools, "utf8")}\n${await readFile(runner, "utf8")}\n})();`
         .replaceAll(/<\/script/gi, "<\\/script");
       return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><script nonce="${nonce}">${body}</script></body></html>`, {
         headers: { ...security, "Content-Type": TYPE.html, "Content-Security-Policy": csp }
@@ -218,9 +216,11 @@ export function createHandler({
     };
     const staticFile = localeAsset ? `locales/${localeAsset}.json` : Object.hasOwn(staticFiles, route) ? staticFiles[route] : null;
     if (method === "GET" && staticFile) {
-      const file = Bun.file(path.join(publicDir, staticFile));
-      if (!await file.exists()) throw new AppError("route", 404);
-      return new Response(file, {
+      const bytes = await readFile(path.join(publicDir, staticFile)).catch(error => {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") throw new AppError("route", 404);
+        throw error;
+      });
+      return new Response(bytes, {
         headers: { ...security, "Content-Type": TYPE[path.extname(staticFile).slice(1)], "Content-Security-Policy": shellPolicy }
       });
     }
@@ -696,40 +696,4 @@ export function createHandler({
     console.error(error);
     return json({ error: "internal" }, 500);
   });
-}
-
-if (import.meta.main) {
-  const socket = process.env.RPG_SOCKET;
-  if (!socket || !process.env.TRIM_API_TOKEN) throw new Error("Gateway socket or TRIM_API_TOKEN is missing.");
-  const games = await realpath(shareLocation("games"));
-  const share = await realpath(shareLocation("data"));
-  const state = path.join(share, "users");
-  await mkdir(state, { mode: 0o700 }).catch(error => { if (error.code !== "EEXIST") throw error; });
-  const privateStat = await lstat(state);
-  if (!privateStat.isDirectory() || privateStat.uid !== process.getuid()) throw new Error("Invalid private state directory.");
-  await chmod(state, 0o700);
-  process.umask(0o077);
-  let translator;
-  if (process.env.TRIM_PKGETC) {
-    try { translator = createTranslator(await readJson(path.join(process.env.TRIM_PKGETC, "translator.json"), null)); }
-    catch { console.warn("Invalid translation service configuration"); }
-  }
-  const options = {
-    games, state: share, api: platformFileApi(process.env.TRIM_API_TOKEN), access: () => listener, store: createStore(share), translator
-  };
-  const direct = createHandler({ ...options, gateway: false });
-  const listener = createListener(path.join(state, ".listener.json"), direct, PREFIX);
-  const server = Bun.serve({ unix: socket, maxRequestBodySize: nativeZipLimit,
-    fetch: createHandler(options) });
-  // Keep the socket accessible to the system gateway. The installation directory and
-  // gateway service identity remain the access boundary.
-  await chmod(socket, 0o660);
-  await listener.restore();
-  const shutdown = async () => {
-    await listener.stop();
-    await server.stop();
-    process.exit(0);
-  };
-  process.once("SIGTERM", shutdown);
-  process.once("SIGINT", shutdown);
 }

@@ -235,6 +235,7 @@ window.addEventListener("load", () => {
   }));
   const start = `
     import { createHandler, PREFIX } from "./app/server.js";
+    import { serveHttp } from "./app/http-server.js";
     import { createStore } from "./app/state.js";
     import { createListener } from "./app/listener.js";
     import { join } from "node:path";
@@ -245,15 +246,16 @@ window.addEventListener("load", () => {
     const direct = createHandler({ ...options, gateway: false });
     const listener = createListener(join(state, ".listener.json"), direct, PREFIX);
     const handler = createHandler(options);
-    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch(req) {
+    const server = await serveHttp({ hostname: "127.0.0.1", port: 0, fetch(req) {
       const headers = new Headers(req.headers);
       headers.set("x-trim-userid", "1000");
       headers.set("x-trim-isadmin", "true");
       return handler(new Request(req, { headers }));
     } });
-    console.log(server.url.origin);
+    console.log("http://127.0.0.1:" + server.port);
   `;
-  server = spawn("bun", ["-e", start, games, state], { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
+  server = spawn(process.env.RPG_SERVER_RUNTIME || "bun", ["--input-type=module", "-e", start, games, state],
+    { stdio: ["ignore", "pipe", "inherit"], windowsHide: true });
   const origin = await new Promise((resolve, reject) => {
     const lines = createInterface({ input: server.stdout });
     const timer = setTimeout(() => reject(new Error("Fixture server startup timed out")), 10000);

@@ -2,12 +2,14 @@
 
 ## 准备本地环境
 
-在仓库根目录运行以下命令。应用需要 Bun 1.3.9 或更新版本。打包使用 Python 3，浏览器和真机测试另外需要 Node.js。
+在仓库根目录运行以下命令。开发测试使用 Bun 1.3.9 或更新版本。打包使用 Python 3，浏览器和真机测试另外需要 Node.js。
 
 ```sh
 bun install --frozen-lockfile
 bun test
 ```
+
+应用中心安装包依赖 `bunjs`。启动时用 Bun 执行一段独立的 JavaScript，检查退出状态和成功标记。失败时依次尝试安装在 `/vol1/@appcenter/` 的 `nodejs_v22`、`nodejs_v24` 和 `nodejs_v26`。Node.js 22 需至少 `22.5`，才能运行 SQLite 翻译缓存。`player.log` 记录选用的运行时和探测输出。
 
 ## 构建安装包
 
@@ -25,6 +27,7 @@ bun run test:fpk
 | 验证目标 | 命令 |
 | --- | --- |
 | 游戏识别、存档、翻译和运行时工具 | `bun test` |
+| Linux 启动脚本、运行时回退和 Unix Socket | `bun test/runtime-smoke.js` 或 `node --experimental-sqlite test/runtime-smoke.js` |
 | MV、MZ 的游玩流程与浏览器界面 | `bun run test:browser` |
 | FPK 校验、安装权限、入口、图标和应用中心文案 | `bun run test:fpk` |
 | 已安装的应用和实际系统网关 | `bun run test:nas` |
@@ -32,6 +35,7 @@ bun run test:fpk
 ### 浏览器测试
 
 测试通过 Chromium 和模拟网关运行。可用 `RPG_CHROMIUM` 指定本机 Chromium 或 Edge 程序的路径，也可用项目里的 Playwright 安装 Chromium。
+可用 `RPG_SERVER_RUNTIME` 指定服务端运行时的可执行文件路径，默认使用 `bun`。
 
 ```sh
 node node_modules/playwright-core/cli.js install --only-shell chromium
@@ -63,6 +67,6 @@ bun run test:browser
 
 ## GitHub Actions
 
-推送 `dev` 或 `main`、提交拉取请求或手动运行时，会触发 `.github/workflows/main.yml`。工作流依次运行回归测试和 Chromium 测试，再构建并检查安装包。
+推送 `dev` 或 `main`、提交拉取请求或手动运行时，会触发 `.github/workflows/main.yml`。工作流检查 Bun 和 Node.js 22、24、26 的启动行为，运行回归测试和 Chromium 测试，再构建并检查安装包。
 
 在对应运行的 **Artifacts** 下载 `appstore.rpgmaker.player-unsigned`，其中有未签名 FPK 和 SHA-256 校验文件。

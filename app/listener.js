@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { AppError } from "./files.js";
 import { readJson, writeJson } from "./state.js";
 import { nativeZipLimit } from "./native-saves.js";
+import { serveHttp } from "./http-server.js";
 
 const cookieName = "appstore_rpgmaker_player";
 const ticketLifetime = 60_000;
@@ -18,7 +19,7 @@ function config(value) {
   return { enabled: value.enabled, address: value.address, port: value.port };
 }
 
-export function createListener(file, handler, prefix, serve = options => Bun.serve(options)) {
+export function createListener(file, handler, prefix, serve = serveHttp) {
   let settings = defaults;
   let server;
   let failure = false;
@@ -47,9 +48,9 @@ export function createListener(file, handler, prefix, serve = options => Bun.ser
   }
 
   const inspect = () => ({ ...settings, active: Boolean(server), failure });
-  function listen(value) {
+  async function listen(value) {
     try {
-      return serve({ hostname: value.address, port: value.port, maxRequestBodySize: nativeZipLimit, fetch: handler });
+      return await serve({ hostname: value.address, port: value.port, maxRequestBodySize: nativeZipLimit, fetch: handler });
     } catch {
       throw new AppError("listener-bind", 409);
     }
@@ -66,7 +67,7 @@ export function createListener(file, handler, prefix, serve = options => Bun.ser
     restore: () => ordered(async () => {
       try {
         settings = config(await readJson(file, defaults));
-        if (settings.enabled) server = listen(settings);
+        if (settings.enabled) server = await listen(settings);
       } catch (error) {
         failure = true;
         console.warn("Could not restore the optional TCP listener:", error.code || error.message);
@@ -83,12 +84,12 @@ export function createListener(file, handler, prefix, serve = options => Bun.ser
       }
       let replacement;
       try {
-        if (next.enabled) replacement = listen(next);
+        if (next.enabled) replacement = await listen(next);
         await writeJson(file, next);
       } catch (error) {
         if (replacement) await replacement.stop(true);
         if (samePort && next.enabled) {
-          try { server = listen(settings); } catch { failure = true; }
+          try { server = await listen(settings); } catch { failure = true; }
         }
         throw error;
       }

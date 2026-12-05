@@ -70,10 +70,12 @@ def verify(package, source_manifest, expected_revision=None):
         require(manifest["checksum"] == hashlib.md5(app).hexdigest(), "app.tgz checksum mismatch")
         with tarfile.open(fileobj=io.BytesIO(app), mode="r:gz") as inner:
             check_members(inner)
-            for name in ["server.js", "public/index.html", "public/game-tools.js", "public/runner.js",
+            for name in ["main.js", "runtime-probe.js", "http-server.js", "package.json", "server.js",
+                         "public/index.html", "public/game-tools.js", "public/runner.js",
                          "public/game-locks.js", "public/locale.js", "public/ui-language.js",
                          "translation-file.js", "native-saves.js", "mtool-saves.js"]:
                 require(inner.getmember(name).isfile(), f"Missing application component {name}")
+            require(json.loads(file_bytes(inner, "package.json"))["type"] == "module", "Missing Node.js ESM configuration")
             html = file_bytes(inner, "public/index.html").decode("utf-8")
             require("<!-- build revision -->" not in html, "Unprocessed build revision marker")
             if expected_revision is not None:
